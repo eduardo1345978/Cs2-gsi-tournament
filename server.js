@@ -14,6 +14,12 @@
 //  Nepotrebuje žiadne npm balíčky – iba Node.js 18+.
 // =============================================================
 
+// Program potrebuje Node.js 18 alebo novší
+if (Number(process.versions.node.split('.')[0]) < 18) {
+  console.log(`\n  Máš starý Node.js (${process.versions.node}). Nainštaluj novší (LTS) z nodejs.org.\n  Node.js is too old – install the LTS version from nodejs.org.\n`);
+  process.exit(1);
+}
+
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -22,14 +28,14 @@ const { execFile, spawn } = require('child_process');
 
 // ---- Nastavenia -------------------------------------------------
 const CONFIG = {
-  port: 3000,
+  port: Number(process.env.PORT) || 3000,
   // Musí byť rovnaký ako "token" v gamestate_integration_turnaj.cfg
   token: 'turnaj-tajne-heslo',
   // Body za zápas do tabuľky
   points: { win: 3, draw: 1, loss: 0 },
 };
 
-const DATA_FILE = path.join(__dirname, 'data', 'turnaj.json');
+const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'turnaj.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
 // ---- Predvolené nastavenia overlayu --------------------------------
@@ -86,6 +92,8 @@ function newLive(map) {
     observed: null,                 // steamid hráča, ktorého divák sleduje
     clutch: null,                   // {id, name, side, vs, result} – jeden proti viacerým
     roundFirstKill: null,           // 'A' alebo 'B' – kto dal v kole prvý kill
+    sideA: 'CT',                    // na ktorej strane je teraz tím A
+    pendingKills: [],               // killy, ku ktorým ešte neprišla obeť
     // Štatistiky tímov. 'A' = tím, ktorý začal na CT, 'B' = tím, ktorý začal na T
     // (strany sa po polčase vymenia, tímy nie).
     teamStats: { A: newTeamStats(), B: newTeamStats() },
@@ -100,8 +108,25 @@ function newTeamStats() {
 }
 
 // Ktorý tím (A/B) je na danej strane v danom kole. Prvých 12 kôl je A na CT.
-function slotOf(side, roundIndex) {
-  return (side === 'CT') === (roundIndex < 12) ? 'A' : 'B';
+// (roundIndex už netreba – stranu tímu A sledujeme podľa toho, kam hráči naozaj prešli)
+function slotOf(side) {
+  return side === live.sideA ? 'A' : 'B';
+}
+
+// Polčas aj predĺženie: hráči prejdú na druhú stranu. Keď to spravila väčšina
+// hráčov naraz, strany sa vymenili – prehodíme tím A a mená v overlayi.
+function detectSideSwap(prev, now) {
+  let both = 0, switched = 0;
+  for (const [id, p] of Object.entries(now)) {
+    if (!prev[id]) continue;
+    both++;
+    if (prev[id].team !== p.team) switched++;
+  }
+  if (both >= 2 && switched / both >= 0.6) {
+    live.sideA = live.sideA === 'CT' ? 'T' : 'CT';
+    if ((db.overlay || {}).autoSwap !== false) { swapSides(); saveDb(); }
+    addFeed('Polčas – strany vymenené', 'start');
+  }
 }
 
 function readMap(map) {
@@ -142,7 +167,9 @@ function handleGSI(data) {
     !live.map ||
     live.map.name !== map.name ||
     (live.finalized && map.phase !== 'gameover') ||
-    (map.phase === 'warmup' && live.map.phase === 'live'); // reštart hry
+    (map.phase === 'warmup' && live.map.phase === 'live') ||  // späť do rozcvičky
+    (map.phase === 'live' && live.map.phase === 'warmup') ||  // koniec rozcvičky – štatistiky od nuly
+    ((map.team_ct || {}).score || 0) + ((map.team_t || {}).score || 0) < live.map.ct + live.map.t; // mp_restartgame
   if (isNew) {
     live = newLive(map);
     addFeed(`Nový zápas na mape ${map.name}`, 'start');
@@ -185,21 +212,24 @@ function handleGSI(data) {
     // Divák dostáva allplayers; jeho "player" = koho práve sleduje kamera
     if (data.player && data.player.steamid) live.observed = data.player.steamid;
     for (const [steamid, p] of Object.entries(data.allplayers)) upsertPlayer(steamid, p);
+    // kto v allplayers chýba, odišiel zo zápasu
+    for (const id of Object.keys(live.players)) if (!data.allplayers[id]) delete live.players[id];
   }
   if (!isNew) detectKills(prevPlayers, live.players);
+  if (!isNew && data.allplayers) detectSideSwap(prevPlayers, live.players);
 
   // 5b) Na začiatku kola (koniec nákupu) si zapíšeme peniaze tímov – pre graf ekonomiky
   if (live.roundPhase === 'live' && prevPhase === 'freezetime') snapshotEconomy();
 
   // 5c) Clutch: jeden hráč zostal sám proti jednému alebo viacerým
-  if (live.roundPhase === 'live' && !live.clutch) {
+  if (now.phase === 'live' && live.roundPhase === 'live' && !live.clutch) {
     for (const side of ['CT', 'T']) {
       const mine = aliveOf(side);
       const theirs = aliveOf(side === 'CT' ? 'T' : 'CT');
       if (mine.length === 1 && theirs.length >= 1 && Object.keys(live.players).length >= 4) {
         const [id, p] = mine[0];
         live.clutch = { id, name: displayName(id, p.name), side, vs: theirs.length, result: null, at: Date.now() };
-        live.teamStats[slotOf(side, live.history.length)].clutches++;
+        live.teamStats[slotOf(side)].clutches++;
         addFeed(`${live.clutch.name} je v clutchi 1v${theirs.length}`, side.toLowerCase());
         break;
       }
@@ -217,25 +247,22 @@ function handleGSI(data) {
     else if (!loserAlive) reason = 'Eliminácia';
     // Štatistiky tímov za kolo
     const roundIndex = live.history.length;
-    const ws = slotOf(winner, roundIndex);
+    const ws = slotOf(winner);
+    if (now.phase !== 'live' && now.phase !== 'gameover') { /* rozcvička – nepočítame */ } else {
     live.teamStats[ws].rounds++;
     if (roundIndex === 0 || roundIndex === 12) live.teamStats[ws].pistolWins++;
     if (live.roundFirstKill === ws) live.teamStats[ws].firstKillWins++;
     if (live.clutch && !live.clutch.result) {
       live.clutch.result = live.clutch.side === winner ? 'won' : 'lost';
-      if (live.clutch.result === 'won') live.teamStats[slotOf(live.clutch.side, roundIndex)].clutchesWon++;
+      if (live.clutch.result === 'won') live.teamStats[slotOf(live.clutch.side)].clutchesWon++;
+    }
     }
 
     live.history.push({ winner, reason });
     live.lastRound = { winner, reason, at: Date.now(), clutch: live.clutch };
     addFeed(`Kolo pre ${winner} – ${reason} (${now.ct}:${now.t})`, winner.toLowerCase());
 
-    // Polčas po 12. kole: tímy si vymenia strany, tak vymeníme aj mená v overlayi
-    if (live.history.length === 12 && (db.overlay || {}).autoSwap !== false) {
-      swapSides();
-      saveDb();
-      addFeed('Polčas – strany vymenené', 'start');
-    }
+
   }
 
   live.lastUpdate = Date.now();
@@ -249,39 +276,41 @@ function handleGSI(data) {
 // Porovná starý a nový stav hráčov: komu pribudol kill (vrah)
 // a komu smrť (obeť). Vrahov spárujeme s obeťami z druhého tímu.
 function detectKills(prev, now) {
+  const counting = live.map && live.map.phase === 'live'; // rozcvička sa nepočíta
   const killers = [];
-  const victims = [];
+  const victims = live.pendingVictims || [];
   for (const [id, p] of Object.entries(now)) {
     const old = prev[id];
     if (!old) continue;
     for (let i = old.stats.kills; i < p.stats.kills; i++) {
       const hs = (p.state.round_killhs || 0) > (old.state.round_killhs || 0);
-      killers.push({ id, p, hs });
+      killers.push({ id, p, hs, weapon: activeWeapon(p.weapons), at: Date.now() });
     }
-    for (let i = old.stats.deaths; i < p.stats.deaths; i++) victims.push({ id, p });
+    for (let i = old.stats.deaths; i < p.stats.deaths; i++) victims.push({ id, p, at: Date.now() });
   }
-  for (const k of killers) {
-    const slot = slotOf(k.p.team, live.history.length);
-    live.teamStats[slot].kills++;
-    if (k.hs) live.teamStats[slot].hs++;
-    if (!live.roundFirstKill) { live.roundFirstKill = slot; live.teamStats[slot].firstKills++; }
+  // Killy bez obete z minulej správy skúsime spárovať teraz
+  const all = [...live.pendingKills, ...killers];
+  live.pendingKills = [];
+  for (const k of all) {
+    if (killers.includes(k) && counting) {
+      const slot = slotOf(k.p.team);
+      live.teamStats[slot].kills++;
+      if (k.hs) live.teamStats[slot].hs++;
+      if (!live.roundFirstKill) { live.roundFirstKill = slot; live.teamStats[slot].firstKills++; }
+    }
     const vi = victims.findIndex((v) => v.p.team !== k.p.team);
+    if (vi < 0 && Date.now() - k.at < 1500) { live.pendingKills.push(k); continue; } // počkáme na ďalšiu správu
     const victim = vi >= 0 ? victims.splice(vi, 1)[0] : null;
-    const weapon = activeWeapon(k.p.weapons);
     const kName = displayName(k.id, k.p.name);
     const vName = victim ? displayName(victim.id, victim.p.name) : '?';
     live.feed.unshift({
-      time: Date.now(),
-      type: 'kill',
-      team: k.p.team,
-      killer: kName,
-      victim: vName,
-      victimTeam: victim ? victim.p.team : null,
-      weapon: weapon ? weapon.name : '',
-      hs: k.hs,
+      time: Date.now(), type: 'kill', team: k.p.team, killer: kName, victim: vName,
+      victimTeam: victim ? victim.p.team : null, weapon: k.weapon ? k.weapon.name : '', hs: k.hs,
       text: `${kName} ▸ ${vName}${k.hs ? ' (HS)' : ''}`,
     });
   }
+  // smrti bez vraha (bomba, pád, samovražda) chvíľu podržíme pre kill z ďalšej správy
+  live.pendingVictims = victims.filter((v) => Date.now() - v.at < 1500);
   live.feed = live.feed.slice(0, 40);
 }
 
@@ -295,7 +324,7 @@ function snapshotEconomy() {
   const entry = { round };
   for (const side of ['CT', 'T']) {
     const team = Object.values(live.players).filter((p) => p.team === side);
-    entry[slotOf(side, round)] = {
+    entry[slotOf(side)] = {
       money: team.reduce((a, p) => a + (p.state.money || 0), 0),
       equip: team.reduce((a, p) => a + (p.state.equip_value || 0), 0),
     };

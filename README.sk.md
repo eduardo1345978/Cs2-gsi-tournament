@@ -138,6 +138,7 @@ Ak chceš, aby web s tabuľkou videli aj ostatní z domu, potrebuješ tunel, nap
 | `public/index.html` | Admin/web: Živo, Tabuľka, Zápasy, Pavúk, Hráči, Vysielanie |
 | `public/overlay.html` | Priehľadný overlay 1920×1080 pre OBS |
 | `simulate.js` | Falošný zápas na testovanie |
+| `test-gsi.js` | Testy s realistickými dátami z CS2: `node test-gsi.js` |
 | `START.bat` | Spustenie dvojklikom na Windows |
 | `NAVOD.txt` | Návod pre neprogramátora |
 | `gamestate_integration_turnaj.cfg` | Konfigurák pre CS2 |

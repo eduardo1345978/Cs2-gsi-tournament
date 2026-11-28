@@ -55,6 +55,7 @@ They are stored in `public/ikony` and `public/mapy` and are ignored by git.
 | `public/overlay.html` | OBS overlay |
 | `public/i18n.js` | Slovak → English translations |
 | `simulate.js` | Fake match for testing |
+| `test-gsi.js` | Tests with realistic CS2 data: `node test-gsi.js` |
 | `gamestate_integration_turnaj.cfg` | GSI config for CS2 |
 | `START.bat` | One-click start on Windows |
 
