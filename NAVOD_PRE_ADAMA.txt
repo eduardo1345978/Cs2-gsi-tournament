@@ -1,0 +1,31 @@
+NAVOD PRE ADAMA
+===============
+
+1. Stiahni Node.js z nodejs.org (zelene tlacidlo LTS) a nainstaluj. Stale klikaj Dalej.
+
+2. Na GitHube klikni zelene tlacidlo "Code" -> "Download ZIP".
+
+3. ZIP rozbal (pravym na neho -> Extrahovat vsetko).
+
+4. V rozbalenom priecinku dvakrat klikni na START.bat.
+   Ak vyskoci modre okno, klikni "Dalsie informacie" -> "Spustit aj tak".
+
+5. Otvori sa stranka. Cierne okno NEZATVARAJ.
+
+6. Na stranke klikni "Nainstalovat do CS2".
+
+7. Zapni CS2 (ak bolo zapnute, vypni a zapni).
+
+8. Chod do zapasu ako DIVAK (nehraj).
+
+9. Na stranke musi svietit ZELENA kontrolka. Hotovo.
+
+STREAM V OBS:
+- Zdroje -> + -> Zachytavanie hry -> CS2
+- Zdroje -> + -> Prehliadac
+- URL: http://localhost:3000/overlay.html
+- Sirka 1920, Vyska 1080 -> OK
+
+NEJDE TO?
+- Kontrolka cervena = restartuj CS2 a bud v zapase ako divak.
+- Napis Simonovi.
