@@ -37,6 +37,7 @@ const OVERLAY_DEFAULTS = {
   title: '', ctName: '', tName: '', ctTeam: '', tTeam: '',
   lang: 'sk',             // jazyk overlayu: sk | en
   sound: true,            // zvuky v overlayi
+  soundProfile: 'pro',    // pro = ako na turnajoch, epic = filmové
   volume: 0.6,
   opacity: 0.92,          // priehľadnosť panelov
   useTeamColors: false,   // farby tímov namiesto modrej/oranžovej
@@ -726,6 +727,7 @@ const api = {
     if ('autoSwap' in b) o.autoSwap = !!b.autoSwap;
     if ('lang' in b) o.lang = b.lang === 'en' ? 'en' : 'sk';
     if ('sound' in b) o.sound = !!b.sound;
+    if ('soundProfile' in b) o.soundProfile = b.soundProfile === 'epic' ? 'epic' : 'pro';
     if ('volume' in b) o.volume = Math.min(1, Math.max(0, Number(b.volume) || 0));
     if (b.show && typeof b.show === 'object') {
       o.show = { ...o.show };

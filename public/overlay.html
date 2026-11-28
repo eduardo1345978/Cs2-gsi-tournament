@@ -552,6 +552,7 @@ new EventSource('/events').onmessage = (e) => {
   if (overlayLang === null) { overlayLang = lang; startI18n(lang); }
   else if (lang !== overlayLang) { location.reload(); return; }
   Sfx.setVolume(state.overlay.volume ?? 0.6);
+  Sfx.setProfile(state.overlay.soundProfile);
   Sfx.setCustom(state.sounds);
   if (DEMO) state.live = demoLive();
   render();
@@ -1109,7 +1110,8 @@ setInterval(() => {
 const snd = { ready: false, bomb: null, score: '', clutch: null, clutchRes: null, over: false, scene: null, kill: 0 };
 function soundEvents(live, m) {
   const sc = (state.scene || {}).name || 'none';
-  const now = { bomb: live.bomb, score: m.ct + ':' + m.t, clutch: live.clutch && live.clutch.at, clutchRes: live.clutch && live.clutch.result, over: m.phase === 'gameover', scene: sc };
+  const duelOn = $('duel').classList.contains('show');
+  const now = { duel: duelOn, bomb: live.bomb, score: m.ct + ':' + m.t, clutch: live.clutch && live.clutch.at, clutchRes: live.clutch && live.clutch.result, over: m.phase === 'gameover', scene: sc };
   // pri prvej správe si stav len zapamätáme (aby po obnovení overlayu nezačalo všetko hrať naraz)
   if (!snd.ready || DEMO || state.overlay.sound === false) { Object.assign(snd, now, { ready: true }); return; }
   const play = (n) => Sfx.play(n);
@@ -1123,6 +1125,7 @@ function soundEvents(live, m) {
   if (now.clutchRes === 'won' && snd.clutchRes !== 'won') setTimeout(() => play('clutchWin'), 400);
   if (now.over && !snd.over) setTimeout(() => play('match'), 300);
   if (now.scene !== snd.scene) play('scene');
+  if (now.duel && !snd.duel) play('clutch');
   Object.assign(snd, now);
 }
 

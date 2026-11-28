@@ -138,6 +138,40 @@ const Sfx = (() => {
   // Noty v Hz (A4 = 440). Každý poltón vyššie = krát 2^(1/12)
   const N = (semitonesFromA4) => 440 * Math.pow(2, semitonesFromA4 / 12);
 
+  // Jemný "swoosh" – vzduch, ktorý prefiltrujeme z hlbokého do výšok a späť
+  function swoosh(start, dur = 0.35, vol = 0.35, up = true) {
+    const c = ac(), t = c.currentTime + start;
+    const buf = c.createBuffer(1, Math.ceil(c.sampleRate * dur), c.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    src.buffer = buf; f.type = 'bandpass'; f.Q.value = 1.2;
+    f.frequency.setValueAtTime(up ? 400 : 3000, t); f.frequency.exponentialRampToValueAtTime(up ? 3000 : 400, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f).connect(g); out(g, 0.35); src.start(t);
+  }
+
+  // Profil TURNAJ – ako na streamoch ESL/BLAST: zvuky iba ku grafike, nie k hre
+  const PRO = {
+    // panel vyjde (koniec kola, 1v1, clutch): swoosh + mäkký "tup"
+    round: () => { swoosh(0, 0.3, 0.3); boom(0.22, 0.45, 110, 45, 0.35); tone('sine', 1320, 0.24, 0.12, 0.05, null, 0.4); },
+    clutch: () => { swoosh(0, 0.3, 0.25); boom(0.25, 0.5, 90, 40, 0.6); tone('sine', N(-33), 0.25, 1.4, 0.12, null, 0.5, 0, 0.15); },
+    clutchWin: () => { swoosh(0, 0.25, 0.25); boom(0.2, 0.55, 120, 45, 0.4); tone('sine', N(7), 0.22, 0.5, 0.06, null, 0.7); tone('sine', N(14), 0.26, 0.5, 0.04, null, 0.7); },
+    // bomba – iba jemné zvýraznenie, že sa zmenila grafika (časovač)
+    bomb: () => { boom(0, 0.4, 100, 45, 0.4); tone('sine', 880, 0, 0.08, 0.04, null, 0.3); },
+    defuse: () => { swoosh(0, 0.25, 0.2, false); },
+    explode: () => {},
+    kill: () => {},
+    headshot: () => {},
+    // stinger pri prepnutí scény: nádych -> úder -> doznenie
+    scene: () => { riser(0, 0.55, 0.22); boom(0.55, 0.8, 150, 32, 1.2); noise(0.55, 1.2, 0.18, 2500, 300, 'lowpass', 1); swoosh(0.6, 0.6, 0.15, false); },
+    // koniec zápasu: väčší stinger s mäkkým akordom
+    match: () => {
+      riser(0, 0.9, 0.3); boom(0.9, 1, 160, 28, 2); noise(0.9, 2, 0.25, 3000, 200, 'lowpass', 1);
+      [0, 7, 12, 16].forEach((st) => tone('sine', N(st - 9), 0.9, 2.6, 0.07, null, 0.9, 0, 0.3));
+      supersaw(N(-21), 0.9, 2.6, 0.03, 0.4, 1200);
+    },
+  };
+
   const SOUNDS = {
     // kill: tvrdý úder + kovové cvaknutie
     kill: () => { boom(0, 1, 260, 50, 0.25); metal(1200, 0, 0.18, 0.35, 2.3, 2500); noise(0, 0.05, 1, 6000, null, 'highpass', 0.1); },
@@ -188,7 +222,9 @@ const Sfx = (() => {
     scene: () => { riser(0, 0.5, 0.35); boom(0.5, 0.9, 160, 35, 0.8); metal(140, 0.5, 0.6, 0.2); },
   };
 
+  let profile = 'pro';
   return {
+    setProfile(p) { profile = p === 'epic' ? 'epic' : 'pro'; },
     setVolume(v) { volume = Math.max(0, Math.min(1, v)); },
     setCustom(files) { customFiles = files || []; },
     names: Object.keys(SOUNDS),
@@ -202,7 +238,8 @@ const Sfx = (() => {
           a.play().catch(() => {});
           return;
         }
-        SOUNDS[name] && SOUNDS[name]();
+        const set = profile === 'epic' ? SOUNDS : PRO;
+        set[name] && set[name]();
       } catch (e) { /* prehliadač zvuk nedovolil – nevadí */ }
     },
   };
