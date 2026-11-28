@@ -433,6 +433,7 @@
   <div id="scene"></div>
 
 <script src="/i18n.js"></script>
+<script src="/sounds.js"></script>
 <script>
 if (location.search.includes('bg')) document.body.classList.add('bg');
 const $ = (id) => document.getElementById(id);
@@ -550,6 +551,8 @@ new EventSource('/events').onmessage = (e) => {
   const lang = state.overlay.lang || 'sk';
   if (overlayLang === null) { overlayLang = lang; startI18n(lang); }
   else if (lang !== overlayLang) { location.reload(); return; }
+  Sfx.setVolume(state.overlay.volume ?? 0.6);
+  Sfx.setCustom(state.sounds);
   if (DEMO) state.live = demoLive();
   render();
 };
@@ -623,6 +626,7 @@ function render() {
   renderHalftimeStats(live, m);
   renderSeriesDots();
   renderSpotlight(players.find((p) => p.id === live.observed), inRound && !DEMO);
+  soundEvents(live, m);
 }
 
 // Nastaví HTML iba vtedy, keď sa naozaj zmenilo. Keby sme ho prepisovali
@@ -825,6 +829,7 @@ function renderObserved(p, visible) {
 // ---------- Kill feed ----------
 function renderFeed(feed) {
   const fresh = feed.filter((f) => f.type === 'kill' && f.time > shownKills).reverse();
+  if (fresh.length && snd.ready && !DEMO && state.overlay.sound !== false) Sfx.play(fresh.some((f) => f.hs) ? 'headshot' : 'kill');
   for (const f of fresh) {
     const div = document.createElement('div');
     div.className = 'k';
@@ -1097,6 +1102,29 @@ setInterval(() => {
   const left = Math.max(0, (state.scene.until - Date.now()) / 1000);
   cd.textContent = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
 }, 250);
+
+// =============================================================
+//  ZVUKY – porovnávame stav s minulým a pri zmene prehráme zvuk
+// =============================================================
+const snd = { ready: false, bomb: null, score: '', clutch: null, clutchRes: null, over: false, scene: null, kill: 0 };
+function soundEvents(live, m) {
+  const sc = (state.scene || {}).name || 'none';
+  const now = { bomb: live.bomb, score: m.ct + ':' + m.t, clutch: live.clutch && live.clutch.at, clutchRes: live.clutch && live.clutch.result, over: m.phase === 'gameover', scene: sc };
+  // pri prvej správe si stav len zapamätáme (aby po obnovení overlayu nezačalo všetko hrať naraz)
+  if (!snd.ready || DEMO || state.overlay.sound === false) { Object.assign(snd, now, { ready: true }); return; }
+  const play = (n) => Sfx.play(n);
+  if (now.bomb !== snd.bomb) {
+    if (now.bomb === 'planted') play('bomb');
+    if (now.bomb === 'defused') play('defuse');
+    if (now.bomb === 'exploded') play('explode');
+  }
+  if (now.score !== snd.score && !now.over && m.phase === 'live') setTimeout(() => play('round'), now.bomb === 'exploded' ? 900 : 150);
+  if (now.clutch && now.clutch !== snd.clutch && live.clutch.vs >= 2) play('clutch');
+  if (now.clutchRes === 'won' && snd.clutchRes !== 'won') setTimeout(() => play('clutchWin'), 400);
+  if (now.over && !snd.over) setTimeout(() => play('match'), 300);
+  if (now.scene !== snd.scene) play('scene');
+  Object.assign(snd, now);
+}
 
 // ---------- Ukážkové dáta pre náhľad ----------
 function demoLive() {

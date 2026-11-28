@@ -7,6 +7,8 @@ public/ikony/*
 !public/ikony/README.txt
 public/mapy/*
 !public/mapy/README.txt
+public/zvuky/*
+!public/zvuky/README.txt
 
 node_modules/
 .DS_Store

@@ -36,6 +36,8 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const OVERLAY_DEFAULTS = {
   title: '', ctName: '', tName: '', ctTeam: '', tTeam: '',
   lang: 'sk',             // jazyk overlayu: sk | en
+  sound: true,            // zvuky v overlayi
+  volume: 0.6,
   opacity: 0.92,          // priehľadnosť panelov
   useTeamColors: false,   // farby tímov namiesto modrej/oranžovej
   autoSwap: true,         // po 12. kole vymeniť strany
@@ -599,6 +601,17 @@ function radarFiles() {
   return mapCache;
 }
 
+// Vlastné zvuky: public/zvuky/bomb.mp3 atď.
+let soundCache = { at: 0, files: [] };
+function soundFiles() {
+  if (Date.now() - soundCache.at > 5000) {
+    let files = [];
+    try { files = fs.readdirSync(path.join(PUBLIC_DIR, 'zvuky')).filter((f) => /\.(mp3|ogg|wav)$/i.test(f)); } catch {}
+    soundCache = { at: Date.now(), files };
+  }
+  return soundCache.files;
+}
+
 function localIps() {
   const ips = [];
   for (const nets of Object.values(os.networkInterfaces())) {
@@ -631,6 +644,7 @@ function fullState() {
     overlay: { ...OVERLAY_DEFAULTS, ...(db.overlay || {}), show: { ...OVERLAY_DEFAULTS.show, ...((db.overlay || {}).show || {}) } },
     teams: (db.teams || []).map((t) => ({ ...t, logo: t.logo ? `/img/team/${t.id}?v=${t.logo.length}` : '' })),
     icons: iconFiles(),
+    sounds: soundFiles(),
     radar: radarFiles(),
     scene: db.scene || { name: 'none' },
     series: db.series ? { ...db.series, score: seriesScore(db.series), maps: seriesMaps(db.series),
@@ -670,7 +684,7 @@ function sendJson(res, code, obj) {
   res.end(JSON.stringify(obj));
 }
 
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const MIME = { '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
 function serveStatic(req, res) {
   const url = req.url.split('?')[0];
@@ -711,6 +725,8 @@ const api = {
     if ('useTeamColors' in b) o.useTeamColors = !!b.useTeamColors;
     if ('autoSwap' in b) o.autoSwap = !!b.autoSwap;
     if ('lang' in b) o.lang = b.lang === 'en' ? 'en' : 'sk';
+    if ('sound' in b) o.sound = !!b.sound;
+    if ('volume' in b) o.volume = Math.min(1, Math.max(0, Number(b.volume) || 0));
     if (b.show && typeof b.show === 'object') {
       o.show = { ...o.show };
       for (const k of Object.keys(OVERLAY_DEFAULTS.show)) if (k in b.show) o.show[k] = !!b.show[k];

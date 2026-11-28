@@ -404,6 +404,15 @@ Train</textarea></label>
     </div>
   
     <div class="card">
+      <h3>Zvuky</h3>
+      <p class="muted" style="margin-top:0">Overlay prehrá zvuk pri kille, headshote, bombe, výhre kola, clutchi a konci zápasu.
+        V OBS zaškrtni pri zdroji Prehliadač <b>„Ovládať zvuk cez OBS“</b>, inak ich stream nebude počuť.
+        Vlastný zvuk: daj do priečinka <code>public/zvuky</code> súbor s rovnakým menom, napríklad <code>bomb.mp3</code>.</p>
+      <div class="row"><label class="chk"><input type="checkbox" id="optSound" onchange="saveLook()"> Zvuky zapnuté</label></div>
+      <div class="row"><label>Hlasitosť <input type="range" id="optVolume" min="0" max="1" step="0.05" oninput="saveLook()"> <span id="volVal"></span></label></div>
+      <div class="row" id="sfxBtns"></div>
+    </div>
+    <div class="card">
       <h3>Vlastné ikony zbraní</h3>
       <p class="muted" style="margin-top:0">Vyber obrázky zbraní (PNG, SVG alebo WEBP). Pomenované musia byť podľa CS2, napríklad
         <code>weapon_ak47.png</code>, <code>ak47.png</code> alebo <code>item_defuser.png</code>. Čierne ikony program sám prefarbí.
@@ -437,6 +446,7 @@ Train</textarea></label>
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script src="/i18n.js"></script>
+<script src="/sounds.js"></script>
 <script>
 // ---------- Pomocné funkcie ----------
 const $ = (id) => document.getElementById(id);
@@ -718,6 +728,11 @@ function renderLook() {
   $('optTeamColors').checked = o.useTeamColors;
   $('optAutoSwap').checked = o.autoSwap;
   $('optLang').value = o.lang || 'sk';
+  $('optSound').checked = o.sound !== false;
+  $('optVolume').value = o.volume ?? 0.6;
+  $('volVal').textContent = Math.round((o.volume ?? 0.6) * 100) + ' %';
+  const SFX_SK = { kill: 'Kill', headshot: 'Headshot', bomb: 'Bomba', defuse: 'Zneškodnenie', explode: 'Výbuch', round: 'Výhra kola', clutch: 'Clutch', clutchWin: 'Vyhratý clutch', match: 'Koniec zápasu', scene: 'Prepnutie scény' };
+  $('sfxBtns').innerHTML = Sfx.names.map((n) => `<button class="btn gray" onclick="Sfx.setVolume(+$('optVolume').value); Sfx.play('${n}')">▶ ${SFX_SK[n]}</button>`).join('');
   $('optOpacity').value = o.opacity;
   $('opVal').textContent = Math.round(o.opacity * 100) + ' %';
 }
@@ -729,7 +744,8 @@ function saveLook() {
   lookTimer = setTimeout(() => {
     const show = {};
     document.querySelectorAll('[data-show]').forEach((c) => (show[c.dataset.show] = c.checked));
-    post('/api/overlay', { show, useTeamColors: $('optTeamColors').checked, autoSwap: $('optAutoSwap').checked, opacity: +$('optOpacity').value });
+    $('volVal').textContent = Math.round($('optVolume').value * 100) + ' %';
+    post('/api/overlay', { sound: $('optSound').checked, volume: +$('optVolume').value, show, useTeamColors: $('optTeamColors').checked, autoSwap: $('optAutoSwap').checked, opacity: +$('optOpacity').value });
   }, 150);
 }
 
