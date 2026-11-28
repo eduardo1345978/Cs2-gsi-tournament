@@ -13,3 +13,8 @@ public/zvuky/*
 node_modules/
 .DS_Store
 Thumbs.db
+
+# Dedikovaný server (veľké súbory a tajný token)
+server/steamcmd/
+server/cs2/
+server/token.txt

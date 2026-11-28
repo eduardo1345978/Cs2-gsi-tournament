@@ -40,6 +40,10 @@ CS2 (spectator) ──POST JSON──▶ server.js ──Server-Sent Events─�
 
 CS2 sends only **state**, never events. The server compares the previous and the new state: a kill counter went up → kill feed entry, a death counter went up → victim, score went up → round won, `phase: gameover` → the match is saved.
 
+## Dedicated server
+
+The `server` folder has Windows scripts to install a CS2 dedicated server with SteamCMD (`1_NAINSTALOVAT_SERVER.bat`), start it with tournament rules and GOTV (`2_SPUSTIT_SERVER.bat`, `turnaj.cfg`). See `server/NAVOD_SERVER.txt`. You need a Game Server Login Token (app ID 730) in `server/token.txt`.
+
 ## Weapon icons and map images
 
 The repo ships **no Valve assets**. The overlay draws its own weapon silhouettes. You can upload your own icons

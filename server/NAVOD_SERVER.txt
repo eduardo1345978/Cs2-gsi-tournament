@@ -1,0 +1,73 @@
+=====================================================
+   VLASTNY CS2 SERVER PRE TURNAJ
+=====================================================
+
+Na ktorom PC?
+  Najlepsie na PC, kde nikto nehra (napr. stary PC).
+  Moze byt aj PC kameramana, ale potom tam bezi server + CS2 + OBS
+  naraz a musi to byt silny pocitac.
+
+-----------------------------------------------------
+ KROK 1 – Instalacia (raz)
+-----------------------------------------------------
+  Dvakrat klikni:  1_NAINSTALOVAT_SERVER.bat
+  Stiahne server (asi 60 GB, 10-30 minut).
+
+-----------------------------------------------------
+ KROK 2 – Token od Steamu (raz)
+-----------------------------------------------------
+  1. Otvor  https://steamcommunity.com/dev/managegameservers
+  2. App ID napis  730 , popis napr. "turnaj", klikni Create.
+  3. Skopiruj Login Token a uloz ho do suboru  token.txt
+     (v tomto priecinku, iba token, nic ine).
+  Pozor: ucet nesmie byt obmedzeny (limited) a musi mat
+  overene telefonne cislo.
+
+-----------------------------------------------------
+ KROK 3 – Heslo
+-----------------------------------------------------
+  Otvor turnaj.cfg v Poznamkovom bloku a zmen:
+    sv_password "HESLO"        -> heslo pre hracov
+    rcon_password "ADMINHESLO" -> heslo pre teba (admin)
+
+-----------------------------------------------------
+ KROK 4 – Aby sa dali pripojit kamarati z domu
+-----------------------------------------------------
+  (Ak hrate vsetci v jednej sieti / LAN, toto preskoc.)
+  1. V routeri nastav presmerovanie portov (port forwarding)
+     na IP adresu tohto PC:
+        27015  UDP aj TCP   (hra)
+        27020  UDP          (GOTV pre kameramana)
+  2. Windows sa pri prvom spusteni opyta na firewall -> Povolit.
+  3. Svoju verejnu IP zistis napr. na google: "moja ip".
+
+-----------------------------------------------------
+ KROK 5 – Spustenie
+-----------------------------------------------------
+  Dvakrat klikni:  2_SPUSTIT_SERVER.bat  a napis mapu.
+
+  Hraci v CS2 otvoria konzolu (~) a napisu:
+     password HESLO
+     connect VEREJNA_IP:27015
+  (v LAN namiesto verejnej IP lokalna, napr. 192.168.1.20)
+
+  Kameraman (bez hrania, so suborom pre overlay):
+     connect VEREJNA_IP:27020      <- GOTV
+  alebo sa pripoji ako hrac a vyberie tim Spectator.
+
+-----------------------------------------------------
+ ADMIN PRIKAZY (v konzole CS2)
+-----------------------------------------------------
+  rcon_password ADMINHESLO       (raz po pripojeni)
+  rcon mp_warmup_end             spustit zapas
+  rcon mp_pause_match            pauza
+  rcon mp_unpause_match          koniec pauzy
+  rcon mp_restartgame 1          restart zapasu
+  rcon changelevel de_inferno    zmena mapy
+  rcon mp_swapteams              vymenit timy
+
+-----------------------------------------------------
+ AKTUALIZACIA
+-----------------------------------------------------
+  Ked vyjde update CS2, spusti znova 1_NAINSTALOVAT_SERVER.bat
+  (inak sa hraci nepripoja – "server je zastarany").
