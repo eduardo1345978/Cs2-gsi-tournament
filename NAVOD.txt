@@ -1,0 +1,70 @@
+=====================================================
+   CS2 TURNAJ – NÁVOD (na 5 minút)
+=====================================================
+
+ČO TO JE
+  Program, ktorý počas CS2 zápasu ukazuje skóre, hráčov,
+  killy a bombu ako na profi turnajoch. Ty ho iba pustíš
+  a v OBS streamuješ. Hráči si nemusia nič inštalovať.
+
+ČO POTREBUJEŠ
+  - počítač s Windows, CS2 a OBS
+  - byť v zápase ako DIVÁK (nie hrať)
+  - raz nainštalovať Node.js (návod nižšie, ide to samo)
+
+
+-----------------------------------------------------
+ KROK 1 – Spusti program
+-----------------------------------------------------
+  Rozbaľ zip (pravým na zip → Extrahovať všetko).
+  V priečinku DVAKRÁT KLIKNI na:   START.bat
+
+  - Otvorí sa čierne okno → NEZATVÁRAJ ho, kým turnaj beží.
+  - Samo sa otvorí stránka turnaja v prehliadači.
+
+  Ak napíše, že chýba Node.js:
+  otvorí sa stránka nodejs.org → stiahni "LTS" →
+  inštaluj (stále Ďalej) → znova dvojklik na START.bat.
+
+  Ak Windows ukáže modré okno "Windows chránil počítač":
+  klikni "Ďalšie informácie" → "Spustiť aj tak".
+
+
+-----------------------------------------------------
+ KROK 2 – Ďalej už iba podľa stránky
+-----------------------------------------------------
+  Na stránke je záložka NÁVOD s krokmi 1–5:
+
+  1. Klikni "Nainštalovať do CS2"
+  2. Reštartuj CS2 a pozeraj zápas ako divák
+     → kontrolka musí byť ZELENÁ
+  3. Napíš názvy tímov → Uložiť
+  4. Pridaj overlay do OBS (adresu skopíruješ tlačidlom)
+  5. Chceš to najprv vyskúšať? "Spustiť testovací zápas"
+
+
+-----------------------------------------------------
+ POČAS ZÁPASU (v CS2 ako divák)
+-----------------------------------------------------
+  Klávesy 1 až 0  = prepnúť kameru na hráča
+                    (číslo vidíš na overlayi pri mene)
+  Hra môže prepínať kameru aj sama – v konzole (~) napíš:
+      spec_autodirector 1
+
+  Polčas: názvy tímov sa vymenia samé.
+  Koniec zápasu: výsledok sa sám zapíše do tabuľky.
+
+
+-----------------------------------------------------
+ KEĎ NIEČO NEJDE
+-----------------------------------------------------
+  Kontrolka je červená
+    → reštartoval si CS2? Si v zápase, nie v menu?
+    → beží čierne okno?
+
+  Overlay v OBS je prázdny
+    → kým nebeží zápas, je prázdny (to je OK)
+    → v OBS: pravým na Prehliadač → Obnoviť
+
+  Na overlayi je iba 1 hráč
+    → hráš namiesto pozerania. Musíš byť divák.

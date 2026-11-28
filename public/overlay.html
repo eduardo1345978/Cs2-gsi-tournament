@@ -1,0 +1,1136 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="UTF-8">
+<title>CS2 Turnaj – Overlay</title>
+<!--
+  Vysielací overlay pre OBS (Browser source 1920×1080, priehľadné pozadie).
+  Na testovanie v prehliadači pridaj ?bg na koniec adresy (sivé pozadie).
+
+  Ako je to postavené:
+  - Server nám cez /events posiela stav (cca 4× za sekundu).
+  - Prvky (karty hráčov, scorebar) vytvoríme IBA RAZ a potom im len
+    meníme text a šírku. Vďaka tomu fungujú CSS animácie (transition) –
+    keby sme ich zakaždým vytvárali nanovo, nič by sa plynulo nehýbalo.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Saira+Stencil+One&display=swap" rel="stylesheet">
+<style>
+  /* ---------- Farby a písma ----------
+     Chakra Petch = mená a texty, Saira Stencil = veľké čísla (ako nápisy na bedniach v CS).
+     Zrezané rohy (clip-path) sú "podpis" celého overlayu. */
+  :root {
+    --ct:#5b9ef0; --ct-dark:#1d3557; --ct-a:rgba(91,158,240,.38); --ct-b:rgba(91,158,240,.12); --ct-ink:#081526;
+    --t:#f0a73a; --t-dark:#4a3212; --t-a:rgba(240,167,58,.38); --t-b:rgba(240,167,58,.12); --t-ink:#2a1a04;
+    --panel:rgba(17,19,23,var(--op,.92)); --edge:rgba(255,255,255,.06);
+    --text:#ece8df; --dim:#8e949c; --sand:#d9c7a3; --red:#ff4d4f; --green:#6fd08c; --gold:#f2c94c;
+    --font:'Chakra Petch','Segoe UI',system-ui,sans-serif; --stencil:'Saira Stencil One','Chakra Petch',sans-serif;
+    --cut:14px;
+  }
+  * { box-sizing:border-box; margin:0; }
+  html, body { width:1920px; height:1080px; overflow:hidden; background:transparent; font-family:var(--font); color:var(--text); }
+  body.bg { background:#3b3a36 url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><path d="M0 40L40 0" stroke="%23444239" stroke-width="2"/></svg>'); }
+  svg.ic { width:1em; height:1em; vertical-align:-0.12em; fill:currentColor; }
+  .num { font-variant-numeric:tabular-nums; }
+  .show { opacity:1 !important; transform:none !important; }
+  .cut-bl { clip-path:polygon(0 0,100% 0,100% 100%,var(--cut) 100%,0 calc(100% - var(--cut))); }
+  .cut-br { clip-path:polygon(0 0,100% 0,100% calc(100% - var(--cut)),calc(100% - var(--cut)) 100%,0 100%); }
+
+  /* =============== SCOREBAR =============== */
+  #top { position:absolute; top:0; left:50%; width:1000px; margin-left:-500px; transform:translateY(-140%);
+         transition:transform .7s cubic-bezier(.2,.9,.3,1.15); }
+  #top.show { transform:none; }
+  #scorebar { display:flex; height:78px; }
+  .team { flex:1; display:flex; align-items:center; gap:14px; padding:0 22px; background:var(--panel); position:relative; }
+  .team.ct { justify-content:flex-end; clip-path:polygon(0 0,100% 0,100% 100%,22px 100%,0 calc(100% - 22px)); }
+  .team.t  { clip-path:polygon(0 0,100% 0,100% calc(100% - 22px),calc(100% - 22px) 100%,0 100%); }
+  .team::after { content:''; position:absolute; left:0; right:0; bottom:0; height:3px; }
+  .team.ct::after { background:var(--ct); } .team.t::after { background:var(--t); }
+  .team .tname { font-size:27px; font-weight:700; letter-spacing:.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:290px; }
+  .team .logo { width:48px; height:48px; display:grid; place-items:center; font-size:19px; font-weight:700; flex:none;
+                clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px); }
+  .team.ct .logo { background:var(--ct-dark); color:var(--ct); } .team.t .logo { background:var(--t-dark); color:var(--t); }
+  .team .logo img { width:100%; height:100%; object-fit:contain; }
+  .team .logo.img { background:transparent !important; clip-path:none; }
+  .score { width:88px; display:grid; place-items:center; font-family:var(--stencil); font-size:54px; line-height:1; }
+  .score.ct { background:var(--ct); color:var(--ct-ink); } .score.t { background:var(--t); color:var(--t-ink); }
+  .score span { display:inline-block; }
+  .score span.pop { animation: pop .6s ease; }
+  @keyframes pop { 0%{transform:scale(1)} 35%{transform:scale(1.4)} 100%{transform:scale(1)} }
+  #mid { width:140px; background:#0a0b0d; display:flex; flex-direction:column; align-items:center; justify-content:center; }
+  #timer { font-size:34px; font-weight:700; line-height:1; font-variant-numeric:tabular-nums; }
+  #roundNo { font-size:15px; color:var(--dim); margin-top:5px; font-weight:600; }
+  #mid.bomb { background:#2e0909; }
+  #mid.bomb #timer { color:var(--red); animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity:.35; } }
+  #bombbar { height:4px; margin:0 22px; background:rgba(255,77,79,.15); opacity:0; transition:opacity .3s; }
+  #bombbar div { height:100%; background:var(--red); width:100%; }
+  #subbar { display:flex; justify-content:center; }
+  #title { background:var(--panel); padding:5px 28px 7px; font-size:16px; font-weight:600; color:var(--sand);
+           clip-path:polygon(0 0,100% 0,calc(100% - 12px) 100%,12px 100%); }
+
+  /* =============== FREEZETIME =============== */
+  #freeze { margin-top:10px; opacity:0; transform:translateY(-15px); transition:all .45s; }
+  .eco { display:flex; gap:8px; }
+  .eco > div { flex:1; background:var(--panel); padding:9px 18px; display:flex; justify-content:space-between; align-items:center; font-size:22px; font-weight:700; }
+  .eco .ct { box-shadow:inset 3px 0 var(--ct); } .eco .t { box-shadow:inset -3px 0 var(--t); flex-direction:row-reverse; }
+  .eco .lbl { font-size:13px; color:var(--dim); font-weight:600; display:block; }
+  .eco .buy { font-size:15px; padding:4px 12px; background:rgba(255,255,255,.05); font-weight:700; clip-path:polygon(6px 0,100% 0,calc(100% - 6px) 100%,0 100%); }
+  .eco .buy.full { color:var(--green); } .eco .buy.force { color:var(--gold); } .eco .buy.eco { color:var(--red); }
+  #history { margin-top:6px; display:flex; justify-content:center; gap:3px; background:var(--panel); padding:8px; }
+  #history .h { width:28px; height:28px; display:grid; place-items:center; font-size:15px; background:rgba(255,255,255,.04); }
+  #history .h.ct { background:var(--ct-dark); color:var(--ct); box-shadow:inset 0 -2px var(--ct); }
+  #history .h.t { background:var(--t-dark); color:var(--t); box-shadow:inset 0 -2px var(--t); }
+  #history .half { width:12px; }
+
+  /* =============== PANELY V STREDE =============== */
+  .center { position:absolute; left:50%; top:160px; transform:translate(-50%, -20px); opacity:0; transition:all .45s; text-align:center; }
+  .center.show { transform:translate(-50%, 0) !important; }
+  #roundEnd { background:var(--panel); min-width:600px; clip-path:polygon(0 0,100% 0,100% calc(100% - 18px),calc(100% - 18px) 100%,18px 100%,0 calc(100% - 18px)); }
+  #roundEnd .head { padding:14px 44px 12px; font-size:36px; font-weight:700; }
+  #roundEnd .reason { font-size:18px; font-weight:600; color:var(--text); padding:8px; background:rgba(0,0,0,.3); }
+  #roundEnd .mvp { display:flex; gap:26px; justify-content:center; padding:12px 28px 18px; font-size:19px; font-weight:600; }
+  #roundEnd .mvp b { color:var(--gold); }
+  #warmup { background:var(--panel); padding:22px 80px 26px; clip-path:polygon(0 0,100% 0,100% calc(100% - 18px),calc(100% - 18px) 100%,18px 100%,0 calc(100% - 18px)); }
+  #warmup h1 { font-family:var(--stencil); font-weight:400; font-size:58px; color:var(--sand); letter-spacing:2px; }
+  #warmup p { font-size:20px; color:var(--dim); margin-top:2px; font-weight:600; }
+
+  #final { top:118px; background:var(--panel); width:1000px; padding-bottom:22px;
+           clip-path:polygon(0 0,100% 0,100% calc(100% - 24px),calc(100% - 24px) 100%,24px 100%,0 calc(100% - 24px)); }
+  #final .winner { padding:20px; font-size:44px; font-weight:700; }
+  #final .fscore { font-family:var(--stencil); font-size:96px; line-height:1; margin-top:14px; }
+  #final .fscore .ct { color:var(--ct); } #final .fscore .t { color:var(--t); }
+  #final .mvpbox { margin:16px auto 8px; display:inline-flex; gap:16px; align-items:center; background:rgba(242,201,76,.08);
+                   box-shadow:inset 0 0 0 1px rgba(242,201,76,.35); padding:10px 28px; font-size:21px; font-weight:600; }
+  #final .mvpbox b { color:var(--gold); font-size:27px; }
+  #final table { width:90%; margin:12px auto 0; border-collapse:collapse; font-size:21px; font-weight:600; }
+  #final th { color:var(--dim); font-size:15px; font-weight:600; padding:6px; }
+  #final td { padding:7px 6px; border-top:1px solid var(--edge); }
+  #final td:first-child, #final th:first-child { text-align:left; }
+
+  /* =============== HRÁČI =============== */
+  .side { position:absolute; bottom:22px; width:440px; display:flex; flex-direction:column; gap:4px; transition:opacity .4s, transform .5s; }
+  #left { left:18px; } #right { right:18px; }
+  .side.hide { opacity:0; transform:translateY(40px); }
+  .pl { position:relative; height:70px; background:var(--panel); display:flex; overflow:hidden; transition:opacity .4s; }
+  #left .pl { clip-path:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,0 100%); }
+  #right .pl { flex-direction:row-reverse; clip-path:polygon(12px 0,100% 0,100% 100%,0 100%,0 12px); }
+  .pl .hpbg { position:absolute; left:0; top:0; bottom:0; width:100%; transform-origin:left; transition:transform .45s ease, background .3s; }
+  #right .pl .hpbg { transform-origin:right; }
+  .pl.ct .hpbg { background:linear-gradient(90deg, var(--ct-a), var(--ct-b)); }
+  .pl.t .hpbg { background:linear-gradient(90deg, var(--t-a), var(--t-b)); }
+  #right .pl.ct .hpbg { background:linear-gradient(270deg, var(--ct-a), var(--ct-b)); }
+  #right .pl.t .hpbg { background:linear-gradient(270deg, var(--t-a), var(--t-b)); }
+  .pl.low .hpbg { background:rgba(255,77,79,.32) !important; }
+  .pl .hit { position:absolute; inset:0; background:var(--red); opacity:0; pointer-events:none; }
+  .pl .hit.go { animation: hit .5s ease-out; }
+  @keyframes hit { 0%{opacity:.5} 100%{opacity:0} }
+  .pl .flash { position:absolute; inset:0; background:#fff; opacity:0; transition:opacity .25s; pointer-events:none; }
+  .pl .slot { width:28px; display:grid; place-items:center; font-size:15px; font-weight:700; color:var(--dim); background:rgba(0,0,0,.35); z-index:1; }
+  .pl .hp { width:68px; display:grid; place-items:center; font-family:var(--stencil); font-size:28px; z-index:1; letter-spacing:-1px; }
+  .pl .info { flex:1; z-index:1; padding:7px 14px; display:flex; flex-direction:column; justify-content:space-between; min-width:0; }
+  .pl .row { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  #right .pl .row { flex-direction:row-reverse; }
+  .pl .name { font-size:21px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .pl .gun { font-size:15px; color:var(--sand); font-weight:600; white-space:nowrap; }
+  .pl .money { color:var(--green); font-size:17px; font-weight:600; }
+  .pl .icons { display:flex; gap:7px; align-items:center; font-size:16px; color:#cfd3d8; }
+  #right .pl .icons { flex-direction:row-reverse; }
+  .pl .kd { font-size:16px; color:var(--dim); font-weight:600; }
+  .pl .kd b { color:var(--text); }
+  .pl .rk { color:var(--gold); }
+  .pl .bomb { color:var(--red); } .pl .kit { color:var(--ct); }
+  .nades { display:flex; gap:3px; }
+  .nades i { width:8px; height:13px; border-radius:2px 2px 4px 4px; display:block; }
+  .n-smoke { background:#b9c0c9; } .n-flash { background:#fff; } .n-he { background:#e05050; } .n-molo { background:#ff8a2a; } .n-decoy { background:#777; }
+  .pl.dead { opacity:.5; }
+  .pl.dead .hp { color:var(--red); font-family:var(--font); font-size:26px; }
+  .pl.dead .hpbg { transform:scaleX(0); }
+  .pl.obs .slot { background:var(--sand); color:#1a1814; }
+  .pl.obs .name { color:#fff; }
+  .pl.obs::after { content:''; position:absolute; top:0; bottom:0; width:3px; background:var(--sand); z-index:2; }
+  #left .pl.obs::after { right:0; } #right .pl.obs::after { left:0; }
+
+  /* =============== SLEDOVANÝ HRÁČ =============== */
+  #obs { position:absolute; bottom:22px; left:50%; width:640px; margin-left:-320px; background:var(--panel); display:flex;
+         clip-path:polygon(16px 0,calc(100% - 16px) 0,100% 16px,100% 100%,0 100%,0 16px);
+         opacity:0; transform:translateY(30px); transition:opacity .4s, transform .4s; }
+  #obs.swap { animation: swap .35s ease; }
+  @keyframes swap { 0%{transform:translateY(12px); opacity:.2} 100%{transform:none; opacity:1} }
+  #obs .bar { width:6px; }
+  #obs .body { flex:1; padding:12px 20px 14px; }
+  #obs .top { display:flex; align-items:baseline; gap:12px; }
+  #obs .oname { font-size:32px; font-weight:700; }
+  #obs .oteam { font-size:16px; color:var(--dim); font-weight:600; }
+  #obs .ohp { display:flex; align-items:center; gap:12px; margin:6px 0 10px; font-size:20px; font-weight:700; }
+  #obs .ohp .num:first-child { font-family:var(--stencil); font-weight:400; font-size:26px; }
+  #obs .ohpbar { flex:1; height:6px; background:rgba(255,255,255,.08); }
+  #obs .ohpbar div { height:100%; background:var(--green); transition:width .4s, background .3s; }
+  #obs .ostats { display:flex; gap:20px; white-space:nowrap; font-size:14px; color:var(--dim); font-weight:600; }
+  #obs .ostats b { display:block; font-size:25px; color:var(--text); }
+  #obs .ogun { width:200px; padding:12px 20px; display:flex; flex-direction:column; justify-content:center; align-items:flex-end; background:rgba(0,0,0,.3); }
+  #obs .ogun .w { font-size:20px; font-weight:700; color:var(--sand); }
+  #obs .ogun .ammo { font-family:var(--stencil); font-size:46px; line-height:1.05; }
+  #obs .ogun .ammo small { font-family:var(--font); font-size:20px; color:var(--dim); font-weight:600; }
+  #obs .ogun .nades { margin-top:6px; }
+
+  /* =============== KILL FEED =============== */
+  #feed { position:absolute; top:24px; right:18px; display:flex; flex-direction:column; gap:4px; align-items:flex-end; }
+  #feed .k { background:var(--panel); padding:6px 16px 6px 18px; font-size:20px; font-weight:700; display:flex; gap:10px; align-items:center;
+             clip-path:polygon(10px 0,100% 0,100% 100%,0 100%,0 10px);
+             animation: kin .3s ease-out; transition:opacity .5s, transform .5s; }
+  #feed .k.out { opacity:0; transform:translateX(30px); }
+  #feed .k .w { font-size:15px; color:var(--sand); font-weight:600; }
+  #feed .k .hs { color:var(--red); }
+  #feed .ct { color:var(--ct); } #feed .t { color:var(--t); }
+  @keyframes kin { from { transform:translateX(60px); opacity:0; } }
+
+  /* vypínanie častí overlayu (záložka Vzhľad) */
+  body.no-players .side, body.no-observed #obs, body.no-feed #feed, body.no-economy .eco,
+  body.no-history #history, body.no-roundEnd #roundEnd, body.no-final #final, body.no-title #subbar,
+  body.no-radar #radar, body.no-duel #duel, body.no-clutch #clutch, body.no-spotlight #spot, body.no-seriesDots .sdots { display:none !important; }
+  /* =============== ANIMÁCIE ===============
+     Pravidlo: hýbe sa iba to, čo niečo oznamuje (nový bod, koniec kola, smrť, bomba). */
+  @keyframes fadeUp { from { opacity:0; transform:translateY(12px); } }
+  @keyframes wipe { from { transform:scaleX(0); } }
+  @keyframes popIn { 0% { transform:scale(0); } 70% { transform:scale(1.25); } 100% { transform:scale(1); } }
+  @keyframes inL { from { opacity:0; transform:translateX(-60px); } }
+  @keyframes inR { from { opacity:0; transform:translateX(60px); } }
+  @keyframes sweep { from { transform:translateX(-120%) skewX(-20deg); } to { transform:translateX(220%) skewX(-20deg); } }
+  @keyframes shake { 0%,100% { transform:none; } 20% { transform:translateX(-6px); } 40% { transform:translateX(6px); } 60% { transform:translateX(-4px); } 80% { transform:translateX(3px); } }
+  @keyframes die { 0% { background:rgba(255,77,79,.55); } 100% { background:var(--panel); } }
+  @keyframes bar { from { width:0; } }
+
+  /* scorebar: tímy sa rozídu od stredu */
+  #top.show .team.ct { animation: inR .6s .25s both cubic-bezier(.2,.9,.3,1); }
+  #top.show .team.t  { animation: inL .6s .25s both cubic-bezier(.2,.9,.3,1); }
+  #top.show #title   { animation: fadeUp .5s .7s both; }
+  /* svetelný pás cez tím, ktorý získal bod */
+  .team .shine { position:absolute; top:0; bottom:0; left:0; width:40%; pointer-events:none;
+                 background:linear-gradient(90deg, transparent, rgba(255,255,255,.28), transparent); transform:translateX(-120%); }
+  .team.sweep .shine { animation: sweep .9s ease-out; }
+  /* časovač: posledných 10 s červený, bomba = otras */
+  #timer.hurry { color:var(--red); }
+  #mid.bomb { animation: shake .5s ease; }
+
+  /* freezetime: štvorčeky kôl vyskakujú jeden po druhom */
+  #freeze.show .eco .ct { animation: inR .45s both; }
+  #freeze.show .eco .t  { animation: inL .45s both; }
+  #freeze.show #history .h { animation: popIn .3s both; animation-delay: calc(var(--i, 0) * 25ms + .2s); }
+
+  /* koniec kola: pás sa roztiahne zo stredu, potom texty */
+  #roundEnd.show .head { animation: wipe .45s both cubic-bezier(.2,.9,.3,1); }
+  #roundEnd.show .head span { display:inline-block; animation: fadeUp .4s .25s both; }
+  #roundEnd.show .reason { animation: fadeUp .4s .35s both; }
+  #roundEnd.show .mvp > span { animation: fadeUp .4s both; }
+  #roundEnd.show .mvp > span:nth-child(1) { animation-delay:.5s; }
+  #roundEnd.show .mvp > span:nth-child(2) { animation-delay:.6s; }
+  #roundEnd.show .mvp > span:nth-child(3) { animation-delay:.7s; }
+
+  /* rozcvička */
+  #warmup.show h1 { animation: fadeUp .6s .1s both; }
+  #warmup.show p { animation: fadeUp .6s .3s both; }
+
+  /* koniec zápasu: víťaz, skóre, MVP, potom riadky tabuľky */
+  #final.show .winner { animation: wipe .5s both cubic-bezier(.2,.9,.3,1); }
+  #final.show .fscore { animation: popIn .6s .35s both; }
+  #final.show .mvpbox { animation: fadeUp .5s .7s both; }
+  #final.show tr { animation: fadeUp .35s both; animation-delay: calc(var(--i, 0) * 70ms + .9s); }
+
+  /* hráči: príchod zboku, smrť = červený záblesk + lebka vyskočí */
+  #left .pl.enter  { animation: inL .5s both; animation-delay: var(--d, 0s); }
+  #right .pl.enter { animation: inR .5s both; animation-delay: var(--d, 0s); }
+  .pl.died { animation: die .7s ease-out; }
+  .pl.died .hp svg { animation: popIn .45s .1s both; }
+  .pl .rk span { display:inline-block; animation: popIn .35s both; }
+
+  /* kill feed: piesočný pásik prebehne pri novom kille */
+  #feed .k { position:relative; }
+  #feed .k::after { content:''; position:absolute; left:0; bottom:0; height:2px; background:var(--sand); animation: wipe .5s ease-out both; transform-origin:right; opacity:.8; }
+
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation:none !important; transition:none !important; } }
+  /* siluety zbraní */
+  .gun-ic { fill:currentColor; display:block; }
+  .pl .gun { color:#e6dfcf; }
+  .pl .gun .gun-ic { height:30px; width:94px; margin:-6px 0 -4px; }
+  #right .pl .gun .gun-ic { transform:scaleX(-1); }      /* na pravej strane mieria von */
+  #obs .ogun .w { color:#f1ead9; }
+  #obs .ogun .w .gun-ic { height:54px; width:168px; margin:-8px -6px -6px 0; }
+  #feed .k .w { color:#e6dfcf; }
+  #feed .k .w .gun-ic { height:30px; width:94px; margin:-6px 0; }
+
+  .gun-txt { font-size:14px; font-weight:600; color:var(--sand); }
+
+  /* =============== RADAR =============== */
+  #radar { position:absolute; top:20px; left:20px; width:340px; height:340px; background:rgba(12,14,17,.82); overflow:hidden;
+           clip-path:polygon(0 0,100% 0,100% calc(100% - 18px),calc(100% - 18px) 100%,0 100%); opacity:0; transition:opacity .4s; }
+  #radar.show { opacity:1; }
+  #radarMap { position:absolute; inset:0; background-size:100% 100%; opacity:.9; }
+  #radarMap.grid { background-image:linear-gradient(rgba(217,199,163,.07) 1px, transparent 1px), linear-gradient(90deg, rgba(217,199,163,.07) 1px, transparent 1px); background-size:34px 34px; }
+  #radar .rname { position:absolute; left:10px; bottom:6px; font-size:14px; font-weight:700; color:var(--sand); text-transform:capitalize; }
+  .rdot { position:absolute; left:0; top:0; width:20px; height:20px; margin:-10px 0 0 -10px; border-radius:50%; display:grid; place-items:center;
+          font-size:11px; font-weight:700; transition:transform .3s linear, opacity .3s; border:2px solid rgba(0,0,0,.6); }
+  .rdot.ct { background:var(--ct); color:var(--ct-ink); } .rdot.t { background:var(--t); color:var(--t-ink); }
+  .rdot.obs { box-shadow:0 0 0 3px #fff; z-index:2; }
+  .rdot.dead { opacity:.35; background:#555 !important; color:#ddd; width:14px; height:14px; margin:-7px 0 0 -7px; font-size:0; }
+  .rdot.bomb::after { content:''; position:absolute; right:-5px; top:-5px; width:9px; height:9px; border-radius:50%; background:var(--red); border:1px solid #000; }
+
+  /* =============== 1v1 a CLUTCH =============== */
+  #duel { top:120px; display:flex; align-items:stretch; gap:0; }
+  #duel .dp { width:330px; background:var(--panel); padding:12px 18px; display:flex; flex-direction:column; gap:4px; }
+  #duel .dp.ct { box-shadow:inset 4px 0 var(--ct); text-align:left; } #duel .dp.t { box-shadow:inset -4px 0 var(--t); text-align:right; }
+  #duel .dname { font-size:26px; font-weight:700; }
+  #duel .dhp { font-family:var(--stencil); font-size:44px; line-height:1; }
+  #duel .dp.t .gun-ic { transform:scaleX(-1); margin-left:auto; }
+  #duel .dp .gun-ic { height:34px; width:106px; color:#e6dfcf; }
+  #duel .dstat { font-size:15px; color:var(--dim); font-weight:600; }
+  #duel .vs { width:90px; display:grid; place-items:center; background:#0a0b0d; font-family:var(--stencil); font-size:40px; color:var(--sand); }
+  #duel.show .dp.ct { animation: inL .45s both; } #duel.show .dp.t { animation: inR .45s both; } #duel.show .vs { animation: popIn .5s .2s both; }
+
+  #clutch { top:120px; background:var(--panel); padding:10px 34px 12px; display:flex; align-items:center; gap:18px; }
+  #clutch .cname { font-size:26px; font-weight:700; }
+  #clutch .cvs { font-family:var(--stencil); font-size:46px; line-height:1; }
+  #clutch .clbl { font-size:16px; color:var(--dim); font-weight:600; }
+  #clutch.show { animation: clutchPulse 1.6s ease-in-out infinite; }
+  @keyframes clutchPulse { 50% { box-shadow:0 0 0 3px rgba(242,201,76,.55); } }
+  #roundEnd .clutchres { padding:0 24px 14px; font-size:20px; font-weight:700; }
+  #roundEnd .clutchres.won { color:var(--gold); } #roundEnd .clutchres.lost { color:var(--dim); }
+
+  /* =============== UKÁŽKA HRÁČA =============== */
+  #spot { position:absolute; bottom:218px; left:50%; width:520px; margin-left:-260px; background:var(--panel); display:flex; gap:16px; align-items:center; padding:12px 18px;
+          clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px));
+          opacity:0; transform:translateY(20px); transition:opacity .35s, transform .35s; }
+  #spot .ph { width:82px; height:82px; flex:none; display:grid; place-items:center; font-size:30px; font-weight:700; overflow:hidden; }
+  #spot .ph img { width:100%; height:100%; object-fit:cover; }
+  #spot .sname { font-size:26px; font-weight:700; }
+  #spot .steam { font-size:15px; color:var(--dim); font-weight:600; margin-bottom:6px; }
+  #spot .sstats { display:flex; gap:20px; font-size:13px; color:var(--dim); font-weight:600; }
+  #spot .sstats b { display:block; font-size:22px; color:var(--text); }
+
+  /* =============== SÉRIA: bodky v skóre =============== */
+  .sdots { position:absolute; top:50%; transform:translateY(-50%); display:flex; gap:4px; }
+  .team.ct .sdots { left:30px; } .team.t .sdots { right:30px; }
+  .sdots i { width:12px; height:12px; display:block; background:rgba(255,255,255,.12); transform:rotate(45deg); }
+  .team.ct .sdots i.on { background:var(--ct); } .team.t .sdots i.on { background:var(--t); }
+
+  /* =============== ŠTATISTIKY TÍMOV =============== */
+  #tstats { top:250px; background:var(--panel); width:900px; padding:18px 26px 22px;
+            clip-path:polygon(0 0,100% 0,100% calc(100% - 20px),calc(100% - 20px) 100%,20px 100%,0 calc(100% - 20px)); }
+  .stpanel h2 { font-size:22px; color:var(--sand); margin-bottom:12px; font-weight:700; }
+  .sthead { display:flex; justify-content:space-between; align-items:center; font-size:26px; font-weight:700; margin-bottom:8px; }
+  .sthead .tl { display:flex; align-items:center; gap:10px; }
+  .sthead img { width:40px; height:40px; object-fit:contain; }
+  .strow { display:grid; grid-template-columns:110px 1fr 220px 1fr 110px; align-items:center; gap:10px; padding:7px 0; border-top:1px solid var(--edge); font-size:21px; font-weight:700; }
+  .strow .lbl { text-align:center; font-size:16px; color:var(--dim); font-weight:600; }
+  .strow .v.a { text-align:left; } .strow .v.b { text-align:right; }
+  .strow .bar { height:8px; background:rgba(255,255,255,.06); position:relative; }
+  .strow .bar div { position:absolute; top:0; bottom:0; transition:width .6s; }
+  .strow .bar.a div { right:0; } .strow .bar.b div { left:0; }
+  .econ { margin-top:16px; }
+  .econ .lbl { font-size:16px; color:var(--dim); font-weight:600; margin-bottom:6px; text-align:left; }
+  .stpanel.show .strow, .show .stpanel .strow { animation: fadeUp .35s both; animation-delay: calc(var(--i, 0) * 60ms + .2s); }
+
+  /* =============== SCÉNY CEZ CELÚ OBRAZOVKU (réžia) =============== */
+  #scene { position:absolute; inset:0; display:none; align-items:center; justify-content:center; flex-direction:column; }
+  #scene.on { display:flex; animation: sceneIn .5s ease-out; }
+  @keyframes sceneIn { from { opacity:0; } }
+  #scene.dim { background:rgba(8,9,11,.72); }
+  #scene.full { background:#16181c url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><path d="M0 48L48 0" stroke="%231d2025" stroke-width="10"/></svg>'); }
+  body.scene-full #top, body.scene-full .side, body.scene-full #obs, body.scene-full #feed, body.scene-full #radar,
+  body.scene-dim .side, body.scene-dim #obs, body.scene-dim #feed, body.scene-dim #radar, body.scene-on #spot,
+  body.scene-on #duel, body.scene-on #clutch, body.scene-on #roundEnd, body.scene-on #tstats,
+  body.scene-on #final, body.scene-on #warmup, body.scene-on #freeze { display:none !important; }
+
+  .sc-title { color:var(--sand); font-size:26px; font-weight:700; }
+  .sc-head { font-family:var(--stencil); font-size:92px; line-height:1; margin-top:6px; letter-spacing:1px; }
+  .sc-cd { font-family:var(--stencil); font-size:150px; line-height:1; color:var(--sand); margin:14px 0 6px; font-variant-numeric:tabular-nums; }
+  .sc-sub { font-size:22px; color:var(--dim); font-weight:600; }
+  .sc-teams { display:flex; align-items:center; gap:60px; margin-top:44px; }
+  .sc-team { width:420px; text-align:center; }
+  .sc-team .lg { width:150px; height:150px; margin:0 auto 14px; display:grid; place-items:center; font-size:56px; font-weight:700;
+                 clip-path:polygon(18px 0,100% 0,100% calc(100% - 18px),calc(100% - 18px) 100%,0 100%,0 18px); }
+  .sc-team .lg img { width:100%; height:100%; object-fit:contain; }
+  .sc-team .lg.img { clip-path:none; background:transparent !important; }
+  .sc-team .nm { font-size:38px; font-weight:700; }
+  .sc-team .roster { margin-top:10px; font-size:21px; color:#cfd3d8; font-weight:600; line-height:1.55; }
+  .sc-vs { font-family:var(--stencil); font-size:80px; color:var(--sand); }
+  .sc-full .sc-team { animation: fadeUp .6s both; } .sc-full .sc-team:last-child { animation-delay:.15s; } .sc-full .sc-vs { animation: popIn .6s .3s both; }
+
+  .sc-box { background:var(--panel); padding:26px 34px 30px; min-width:900px;
+            clip-path:polygon(0 0,100% 0,100% calc(100% - 22px),calc(100% - 22px) 100%,22px 100%,0 calc(100% - 22px)); }
+  .sc-box h2 { font-size:30px; font-weight:700; color:var(--sand); margin-bottom:16px; }
+  .sc-lb { width:100%; border-collapse:collapse; font-size:23px; font-weight:600; }
+  .sc-lb th { font-size:16px; color:var(--dim); text-align:right; padding:6px 10px; font-weight:600; }
+  .sc-lb td { padding:8px 10px; border-top:1px solid var(--edge); text-align:right; }
+  .sc-lb td:nth-child(2), .sc-lb th:nth-child(2) { text-align:left; }
+  .sc-lb td:first-child { font-family:var(--stencil); color:var(--dim); width:50px; text-align:left; }
+  .sc-lb tr:nth-child(2) td:first-child { color:var(--gold); }
+  .sc-lb tr { animation: fadeUp .35s both; animation-delay: calc(var(--i, 0) * 60ms); }
+  .sc-br { display:flex; gap:40px; }
+  .sc-br .rd { display:flex; flex-direction:column; justify-content:space-around; gap:20px; min-width:240px; }
+  .sc-br .rdn { font-size:16px; color:var(--dim); font-weight:600; margin-bottom:4px; }
+  .sc-br .m { background:rgba(255,255,255,.04); }
+  .sc-br .m div { padding:9px 14px; font-size:21px; font-weight:600; }
+  .sc-br .m div + div { border-top:1px solid var(--edge); }
+  .sc-br .m .w { color:var(--sand); box-shadow:inset 4px 0 var(--sand); }
+  .sc-br .m .l { color:var(--dim); }
+  .veto { display:flex; gap:14px; }
+  .vmap { width:170px; height:230px; background:rgba(255,255,255,.04); display:flex; flex-direction:column; justify-content:flex-end; padding:14px; position:relative;
+          clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%); animation: fadeUp .4s both; animation-delay: calc(var(--i, 0) * 70ms); }
+  .vmap .mn { font-family:var(--stencil); font-size:30px; line-height:1; text-transform:capitalize; }
+  .vmap .st { font-size:16px; font-weight:700; margin-top:8px; }
+  .vmap.ban { opacity:.4; } .vmap.ban .mn { text-decoration:line-through; }
+  .vmap.pick, .vmap.decider { background:rgba(217,199,163,.08); box-shadow:inset 0 -4px var(--sand); }
+  .vmap .res { position:absolute; top:12px; left:14px; right:14px; font-size:15px; font-weight:700; }
+  .vnext { margin-top:18px; font-size:22px; font-weight:600; color:var(--dim); }
+  .vnext b { color:var(--text); }
+  /* vlastné ikony (napr. čierne PNG) prefarbené maskou */
+  .own { display:block; background:currentColor; -webkit-mask-size:contain; mask-size:contain; -webkit-mask-repeat:no-repeat; mask-repeat:no-repeat;
+         -webkit-mask-position:center; mask-position:center; }
+  #right .pl .gun .gun-ic.own { transform:scaleX(-1); -webkit-mask-position:center; }
+  .nade-ic { width:10px; height:15px; }
+  .item-ic { width:16px; height:16px; display:inline-block; vertical-align:-3px; }
+  .pl .gun .gun-ic { height:32px; width:102px; margin:-7px 0 -5px; }
+  #feed .k .w .gun-ic { height:32px; width:102px; margin:-7px 0; }
+  #obs .ogun .w .gun-ic { height:56px; width:180px; margin:-8px -6px -6px 0; }
+  #duel .dp .gun-ic { height:38px; width:122px; }
+</style>
+</head>
+<body>
+  <!-- Hore v strede: skóre, čas, názov turnaja, ekonomika, priebeh kôl -->
+  <div id="top">
+    <div id="scorebar">
+      <div class="team ct" id="ctTeam"><div class="shine"></div><div class="sdots" id="ctDots"></div><div class="tname" id="ctName">CT</div><div class="logo" id="ctLogo">CT</div></div>
+      <div class="score ct num"><span id="ctScore">0</span></div>
+      <div id="mid"><div id="timer" class="num">0:00</div><div id="roundNo">Kolo 1</div></div>
+      <div class="score t num"><span id="tScore">0</span></div>
+      <div class="team t" id="tTeam"><div class="logo" id="tLogo">T</div><div class="tname" id="tName">T</div><div class="sdots" id="tDots"></div><div class="shine"></div></div>
+    </div>
+    <div id="bombbar"><div></div></div>
+    <div id="subbar"><div id="title"></div></div>
+    <div id="freeze">
+      <div class="eco">
+        <div class="ct"><div><span class="lbl">Peniaze tímu</span><span id="ctMoney" class="num">$0</span></div><div class="buy" id="ctBuy">Eco</div></div>
+        <div class="t"><div style="text-align:right"><span class="lbl">Peniaze tímu</span><span id="tMoney" class="num">$0</span></div><div class="buy" id="tBuy">Eco</div></div>
+      </div>
+      <div id="history"></div>
+    </div>
+  </div>
+
+  <div id="roundEnd" class="center"></div>
+  <div id="warmup" class="center"><h1>Rozcvička</h1><p>Zápas začne o chvíľu</p></div>
+  <div id="final" class="center"></div>
+
+  <div id="left" class="side"></div>
+  <div id="right" class="side"></div>
+  <div id="obs"></div>
+  <div id="feed"></div>
+  <div id="radar"><div id="radarMap"></div><div id="radarDots"></div><div class="rname"></div></div>
+  <div id="duel" class="center"></div>
+  <div id="clutch" class="center"></div>
+  <div id="tstats" class="center stpanel"></div>
+  <div id="spot"></div>
+  <div id="scene"></div>
+
+<script src="/i18n.js"></script>
+<script>
+if (location.search.includes('bg')) document.body.classList.add('bg');
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// ---------- Ikony (malé SVG, farbu berú z textu) ----------
+const ICON = {
+  bomb:   '<svg class="ic" viewBox="0 0 24 24"><circle cx="10" cy="14" r="7"/><path d="M14 9l3-3" stroke="currentColor" stroke-width="2.4"/><circle cx="19" cy="4" r="2"/></svg>',
+  kit:    '<svg class="ic" viewBox="0 0 24 24"><path d="M10 2h4v6l5 14h-3.5L12 12l-3.5 10H5l5-14z"/></svg>',
+  helmet: '<svg class="ic" viewBox="0 0 24 24"><path d="M3 16a9 9 0 0118 0v3H3z"/></svg>',
+  armor:  '<svg class="ic" viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/></svg>',
+  skull:  '<svg class="ic" viewBox="0 0 24 24"><path d="M12 2a9 9 0 00-9 9c0 3 1.5 5 3 6v4h12v-4c1.5-1 3-3 3-6a9 9 0 00-9-9zM8.5 9.5a2 2 0 110 4 2 2 0 010-4zm7 0a2 2 0 110 4 2 2 0 010-4z"/></svg>',
+  hs:     '<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="12" cy="12" r="3"/></svg>',
+  clock:  '<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M12 7v5l3 2" stroke="currentColor" stroke-width="2.5" fill="none"/></svg>',
+};
+const REASON_ICON = { 'Eliminácia': ICON.skull, 'Bomba vybuchla': ICON.bomb, 'Bomba zneškodnená': ICON.kit, 'Čas vypršal': ICON.clock };
+
+// ---------- Zbrane ----------
+// Siluety zbraní – vlastné kresby podľa tvaru skutočných zbraní
+// (viewBox 0 0 160 50, hlaveň doprava). Otvory (lúčik spúšte, diera v pažbe,
+// vetranie) sú ďalšie časti cesty a vyrežú sa vďaka fill-rule="evenodd".
+const GUN_PATHS = {
+  ak: 'M3 17 L36 13.5 L40 13 L80 13 L82 14 L110 14 L110 15.5 L132 15.5 L132 10 L134.5 10 L134.5 15.5 L142 15.5 L142 14.5 L154 14.5 L154 19.5 L142 19.5 L142 18.5 L108 18.5 L106 21.5 L82 22.5 L80 22.5 L79 23 C80 31 84 38 90 44 L82 48 C74 42 69 33 67 23 L60 23 L60 26 C60 29 57 30 53 30 L50 30 L50 23 L48 23 L54 40 L46 42 L40 25 L38 24 L36 23.5 L4 31 L3 30 Z M53 23.8 L58.8 23.8 L58.8 25.8 C58.8 27.8 56.5 28.6 54 28.6 Z M80 14.5 L80.8 14.5 L80.8 22 L80 22 Z M84 17.3 L106 17.3 L106 18 L84 18 Z M37 14.5 L37.8 14.4 L37.8 23 L37 23.2 Z',
+  m4: 'M3 14 L26 14 L28 16 L38 16 L38 14 L44 12.5 L84 12.5 L84 11.5 L86 11.5 L86 15 L116 15 L118 10 L122 10 L124 15 L136 15 L136 16 L148 16 L148 14 L156 14 L156 20 L148 20 L148 19.5 L120 19.5 L118 22 L86 23 L84 23.5 L82 24 C83 32 84 38 85 44 L75 45 C74 38 73 31 72 24 L62 24 L62 27 C62 30 59 31 55 31 L52 31 L52 24 L50 24 L56 40 L48 42 L42 26 L38 24 L38 20 L28 20 L26 29 L6 29 L3 27 Z M55 24.8 L60.8 24.8 L60.8 26.8 C60.8 28.8 58.5 29.6 56 29.6 Z M90 17 L94 17 L94 18 L90 18 Z M98 17 L102 17 L102 18 L98 18 Z M106 17 L110 17 L110 18 L106 18 Z M46 14 L82 14 L82 14.6 L46 14.6 Z M8 22 L22 22 L22 24 L8 24 Z M119.5 12 L120.5 12 L120.5 15 L119.5 15 Z',
+  m4s: 'M3 14 L26 14 L28 16 L38 16 L38 14 L44 12.5 L84 12.5 L84 11.5 L86 11.5 L86 15 L116 15 L118 15 L118 13 L156 13 L157.5 14.5 L157.5 20.5 L156 22 L118 22 L118 21 L86 23 L84 23.5 L82 24 C83 32 84 38 85 44 L75 45 C74 38 73 31 72 24 L62 24 L62 27 C62 30 59 31 55 31 L52 31 L52 24 L50 24 L56 40 L48 42 L42 26 L38 24 L38 20 L28 20 L26 29 L6 29 L3 27 Z M55 24.8 L60.8 24.8 L60.8 26.8 C60.8 28.8 58.5 29.6 56 29.6 Z M90 17 L94 17 L94 18 L90 18 Z M98 17 L102 17 L102 18 L98 18 Z M106 17 L110 17 L110 18 L106 18 Z M46 14 L82 14 L82 14.6 L46 14.6 Z M8 22 L22 22 L22 24 L8 24 Z M124 13.8 L124.8 13.8 L124.8 21.2 L124 21.2 Z M150 13.8 L150.8 13.8 L150.8 21.2 L150 21.2 Z',
+  awp: 'M2 18 L40 15 L42 16 L84 16 L84 17 L146 17 L146 16 L156 16 L156 21.5 L146 21.5 L146 20.5 L88 20.5 L84 23 L76 23 L76 31 L68 31 L68 23 L58 23 L58 26 C58 29 55 30 52 30 L50 30 L50 23 L46 23 L44 36 L36 36 L33 28 C28 30 22 33 16 33 L2 33 Z M10 22 L30 20 C31 23 29 26 26 27 L12 28 Z M52 23.8 L56.8 23.8 L56.8 25.8 C56.8 27.6 55 28.4 53 28.4 Z M100 18.3 L140 18.3 L140 18.9 L100 18.9 Z M40 6 L50 5 L52 7.5 L84 7.5 L87 4 L100 4 L100 13 L87 13 L84 11 L76 11 L76 16 L72 16 L72 11 L58 11 L58 16 L54 16 L54 11 L52 11 L50 13 L40 12 Z M95 6 L98 7 L98 10 L95 11 Z',
+  scout: 'M4 19 L42 16.5 L80 16.5 L80 17 L154 17 L154 19.5 L84 19.5 L78 22 L70 22 L70 28 L64 28 L64 22 L56 22 L56 25 C56 27.5 53.5 28.5 51 28.5 L49 28.5 L49 22 L46 22 L40 33 L33 33 L37 24 L4 27 Z M51 22.8 L55 22.8 L55 24.5 C55 26 53.5 26.8 52 26.8 Z M10 21 L32 19.5 L30 23.5 L12 24.5 Z M42 9 L50 8.5 L52 10 L76 10 L78 8 L88 8 L88 14.5 L78 14.5 L76 13 L70 13 L70 16.5 L67 16.5 L67 13 L58 13 L58 16.5 L55 16.5 L55 13 L52 13 L50 14.5 L42 14 Z M60 22 L63 22 L60.5 27 L58.5 26 Z',
+  famas: 'M4 18 L18 18 L24 6 L96 6 L102 15 L120 15 L122 18 L154 18 L154 22 L122 22 L118 26 L90 26 L90 29 C90 32 87 33 84 33 L82 33 L82 26 L80 26 L84 40 L76 41 L72 26 L46 26 L45 38 L35 38 L35 26 L4 27 Z M30 10 L92 10 L97 15 L26 15 Z M84 26.8 L88.8 26.8 L88.8 28.6 C88.8 30.8 87 31.6 85 31.6 Z M104 18.5 L118 18.5 L118 19.3 L104 19.3 Z',
+  aug: 'M6 20 L26 17 L96 17 L100 19 L124 19 L124 20 L154 20 L154 23.5 L120 23.5 L114 26 L115 40 L107 40 L106 27 L82 27 L82 30 C82 33 79 34 76 34 L74 34 L75 27 L73 27 L72 40 L64 40 L64 28 L48 29 L47 42 L37 42 L37 29 L6 29 Z M46 7 L90 7 L94 10 L94 14 L90 17 L52 17 L46 13 Z M76 27.8 L80.8 27.8 L80.8 29.6 C80.8 31.8 79 32.6 77 32.6 Z M88 9 L91 10.5 L91 13.5 L88 15 Z M30 21 L60 21 L60 22 L30 22 Z',
+  deagle: 'M40 12 L44 9 L47 9 L48 11 L116 11 L116 9.5 L119 9.5 L119 11 L121 11 L121 22 L76 22 L74 24 L68 24 L68 27 C68 31 64 32 60 32 L58 32 L56 46 L40 46 L46 26 L40 23 Z M60 24.8 L66.5 24.8 L66.5 27 C66.5 29.6 64 30.6 61 30.6 Z M50 13.5 L51 13.5 L51 19.5 L50 19.5 Z M53 13.5 L54 13.5 L54 19.5 L53 19.5 Z M56 13.5 L57 13.5 L57 19.5 L56 19.5 Z M76 19.2 L120 19.2 L120 19.9 L76 19.9 Z',
+  glock: 'M46 14 L114 14 L114 22.5 L78 22.5 L76 25 L70 25 L70 27.5 C70 31 66.5 32 63 32 L61 32 L57 45 L43 45 L49 25 L46 23.5 Z M62.5 25.8 L68.6 25.8 L68.6 27.6 C68.6 30 66.5 30.8 63.5 30.8 Z M50 16 L51 16 L51 21 L50 21 Z M53 16 L54 16 L54 21 L53 21 Z M56 16 L57 16 L57 21 L56 21 Z M110 12 L112 12 L112 14 L110 14 Z',
+  usp: 'M30 14 L90 14 L90 13 L150 13 L152 15 L152 22 L150 24 L90 24 L90 23 L66 23 L64 25.5 L58 25.5 L58 28 C58 31 55 32 52 32 L50 32 L46 45 L32 45 L38 25 L30 23.5 Z M51 26.3 L56.6 26.3 L56.6 27.8 C56.6 30 55 30.8 52.5 30.8 Z M100 13.8 L100.8 13.8 L100.8 23.2 L100 23.2 Z M140 13.8 L140.8 13.8 L140.8 23.2 L140 23.2 Z M34 16 L35 16 L35 21 L34 21 Z M37 16 L38 16 L38 21 L37 21 Z',
+  mp9: 'M14 18 L34 18 L36 20 L40 20 L40 15 L100 15 L100 17 L120 17 L120 21 L100 21 L96 23 L90 23 L91 34 L85 34 L84 23 L84 25 C80 32 80 38 82 46 L72 46 C70 38 70 31 72 23 L66 23 L66 26 C66 29 63 30 60 30 L58 30 L58 23 L40 23 L38 22 L34 22 L32 25 L14 25 Z M18 20.5 L30 20.5 L29 23 L18 23 Z M60 23.8 L64.8 23.8 L64.8 25.6 C64.8 27.6 63 28.4 61 28.4 Z M44 16.5 L96 16.5 L96 17.2 L44 17.2 Z',
+  mac10: 'M48 13 L112 13 L112 16 L124 16 L124 20 L112 20 L112 24 L96 24 L96 27 C96 30 93 31 90 31 L88 31 L88 24 L84 24 L82 46 L70 46 L72 24 L48 24 Z M90 24.8 L94.8 24.8 L94.8 26.6 C94.8 28.6 93 29.4 91 29.4 Z M60 15 L100 15 L100 16 L60 16 Z M52 17 L56 17 L56 21 L52 21 Z',
+  ump: 'M4 16 L28 16 L30 15 L106 15 L106 17 L128 17 L128 21 L106 21 L104 25 L86 25 L88 44 L78 45 L76 25 L68 25 L68 28 C68 31 65 32 62 32 L60 32 L60 25 L56 25 L62 40 L54 42 L48 25 L30 25 L28 28 L4 28 Z M8 19 L26 19 L26 25 L8 25 Z M62 25.8 L66.8 25.8 L66.8 27.6 C66.8 29.6 65 30.4 63 30.4 Z M70 17 L74 17 L74 18 L70 18 Z M80 17 L84 17 L84 18 L80 18 Z M90 17 L94 17 L94 18 L90 18 Z',
+  p90: 'M10 23 C10 15 16 11 28 11 L118 11 L128 16 L132 17 L146 17 L146 22 L130 22 L126 29 L84 29 L80 40 L70 40 L72 30 L46 31 L40 41 L22 39 C14 35 10 29 10 23 Z M42 17 L60 17 L56 26 L42 27 Z M30 11.8 L116 11.8 L116 12.6 L30 12.6 Z M66 22 L120 22 L120 22.8 L66 22.8 Z',
+  nova: 'M2 21 L36 15 L66 15 L68 16.5 L154 16.5 L154 20 L68 20 L68 21 L136 21 L136 24 L116 24 L116 28 L88 28 L88 24 L68 24 L64 26 L60 26 L60 28.5 C60 31 57.5 32 55 32 L53 32 L53 26 L42 26 L30 26 L2 33 Z M55 26.8 L59 26.8 L59 28.2 C59 30 57.8 30.8 56 30.8 Z M92 25 L93 25 L93 27 L92 27 Z M96 25 L97 25 L97 27 L96 27 Z M100 25 L101 25 L101 27 L100 27 Z M104 25 L105 25 L105 27 L104 27 Z M108 25 L109 25 L109 27 L108 27 Z',
+  negev: 'M2 16 L26 14.5 L32 17 L40 17 L40 13 L86 13 L86 10 L98 10 L98 13 L106 13 L106 16 L156 16 L156 20 L106 20 L106 24 L86 24 L86 40 L62 40 L62 24 L58 24 L58 27 C58 30 55 31 52 31 L50 31 L50 24 L48 24 L54 38 L46 40 L40 24 L32 24 L26 28 L2 29 Z M128 20 L131 20 L138 36 L135.5 37 Z M133 20 L136 20 L129 36 L126.5 35 Z M52 24.8 L56.8 24.8 L56.8 26.6 C56.8 28.6 55 29.4 53 29.4 Z M66 27 L82 27 L82 28 L66 28 Z M110 17.3 L114 17.3 L114 18.6 L110 18.6 Z M118 17.3 L122 17.3 L122 18.6 L118 18.6 Z',
+  knife: 'M8 24 C8 21 11 19 14 19 L48 19 L48 15 L53 15 L53 19 L104 19 C122 19 140 21 156 15 C146 26 124 29 104 29 L53 29 L53 33 L48 33 L48 29 L14 29 C11 29 8 27 8 24 Z M20 21 L21 21 L21 27 L20 27 Z M28 21 L29 21 L29 27 L28 27 Z M36 21 L37 21 L37 27 L36 27 Z M60 21.5 L110 21.5 L110 22.5 L60 22.5 Z',
+  zeus: 'M46 14 L106 14 L114 17 L114 23 L106 25 L80 25 L78 27 L72 27 L72 29.5 C72 32 69.5 33 67 33 L65 33 L61 45 L47 45 L53 25 L46 24 Z M66 27.8 L70.8 27.8 L70.8 29.2 C70.8 31 69 31.8 67 31.8 Z M108 16.5 L111 17.8 L111 22.2 L108 23.5 Z',
+};
+
+// Ktorá zbraň má akú siluetu (podľa mena z CS2, napr. "weapon_ak47")
+const GUN_OF = {
+  ak47:'ak', galilar:'ak', m4a1:'m4', m4a1_silencer:'m4s', famas:'famas', aug:'aug', sg556:'aug',
+  awp:'awp', g3sg1:'awp', scar20:'awp', ssg08:'scout', deagle:'deagle', revolver:'deagle',
+  glock:'glock', hkp2000:'glock', p250:'glock', fiveseven:'glock', tec9:'glock', cz75a:'glock', elite:'glock', usp_silencer:'usp',
+  mp9:'mp9', mp7:'mp9', mp5sd:'mp9', bizon:'mp9', mac10:'mac10', ump45:'ump', p90:'p90',
+  nova:'nova', xm1014:'nova', sawedoff:'nova', mag7:'nova', negev:'negev', m249:'negev', taser:'zeus',
+};
+const GUN_OF_TYPE = { Rifle:'m4', SniperRifle:'awp', 'Submachine Gun':'mp9', Shotgun:'nova', 'Machine Gun':'negev', Pistol:'glock', Knife:'knife' };
+
+// Vráti SVG siluetu zbrane. Ak siluetu nemáme (napr. granát), vráti krátky text.
+// Nájde vlastný obrázok v public/ikony. Berie názvy ako "ak47.png"
+// aj "weapon_ak47.png" / "item_defuser.png" (tak sú pomenované ikony z CS2).
+function ownIcon(key) {
+  if (!state) return null;
+  const k = key.toLowerCase();
+  return (state.icons || []).find((f) => f.toLowerCase().replace(/\.\w+$/, '').replace(/^(weapon|item)_/, '') === k) || null;
+}
+
+// Čierny obrázok prefarbíme cez CSS masku: obrázok určí tvar, farba ide z textu
+function itemIcon(key, fallback) {
+  const own = ownIcon(key);
+  return own ? maskIcon(own, 'item-ic', key) : fallback;
+}
+
+function maskIcon(file, cls, label) {
+  const url = `/ikony/${encodeURIComponent(file)}`;
+  return `<span class="${cls} own" role="img" aria-label="${esc(label)}" style="-webkit-mask-image:url('${url}');mask-image:url('${url}')"></span>`;
+}
+
+// Vráti ikonu zbrane: tvoj obrázok, inak naša silueta, inak krátky text
+function gunIcon(w) {
+  const key = (w.name || '').replace('weapon_', '');
+  const own = ownIcon(key);
+  if (own) return maskIcon(own, 'gun-ic', wName(w.name));
+  const shape = GUN_OF[key] || (key.startsWith('knife') || key.includes('bayonet') ? 'knife' : GUN_OF_TYPE[w.type]);
+  if (!shape) return `<span class="gun-txt">${esc(wName(w.name))}</span>`;
+  return `<svg class="gun-ic" viewBox="0 0 160 50" fill-rule="evenodd" aria-label="${esc(wName(w.name))}"><path d="${GUN_PATHS[shape]}"/></svg>`;
+}
+
+const WEAPON_NAMES = { ak47:'AK-47', m4a1:'M4A4', m4a1_silencer:'M4A1-S', awp:'AWP', deagle:'Deagle', usp_silencer:'USP-S',
+  glock:'Glock', hkp2000:'P2000', p250:'P250', mp9:'MP9', mac10:'MAC-10', galilar:'Galil', famas:'FAMAS', ssg08:'Scout',
+  ump45:'UMP', tec9:'Tec-9', fiveseven:'Five-SeveN', sg556:'SG 553', aug:'AUG', mp7:'MP7', p90:'P90', knife:'Nôž',
+  hegrenade:'HE', flashbang:'Flash', smokegrenade:'Smoke', molotov:'Molotov', incgrenade:'Molotov', c4:'C4', taser:'Zeus' };
+const wName = (n) => { const k = (n || '').replace('weapon_', ''); return WEAPON_NAMES[k] || k.replace(/_/g, ' '); };
+const PRIMARY = ['Rifle', 'SniperRifle', 'Submachine Gun', 'Shotgun', 'Machine Gun'];
+const mainWeapon = (ws) => ws.find((w) => PRIMARY.includes(w.type)) || ws.find((w) => w.type === 'Pistol');
+const activeWeapon = (ws) => ws.find((w) => w.state === 'active') || mainWeapon(ws);
+function nadesHtml(ws) {
+  const cls = { smokegrenade:'smoke', flashbang:'flash', hegrenade:'he', molotov:'molo', incgrenade:'molo', decoy:'decoy' };
+  return '<span class="nades">' + ws.filter((w) => w.type === 'Grenade').map((w) => {
+    const key = w.name.replace('weapon_', '');
+    const own = ownIcon(key);
+    return own ? maskIcon(own, 'nade-ic', wName(w.name)) : `<i class="n-${cls[key] || 'decoy'}"></i>`;
+  }).join('') + '</span>';
+}
+const money = (n) => '$' + Number(n || 0).toLocaleString('sk-SK');
+
+// ---------- Stav ----------
+let state = null;
+let shownKills = 0;      // čas poslednej zobrazenej udalosti v kill feede
+let lastObserved = null;
+let lastScore = { ct: null, t: null };
+let bombTotal = 0;
+const cards = {};        // steamid -> DOM karta (vytvorí sa raz)
+
+// ?demo = ukážkový zápas na náhľad (záložka Vzhľad), aj keď nič nebeží
+const DEMO = location.search.includes('demo');
+let overlayLang = null;
+new EventSource('/events').onmessage = (e) => {
+  state = JSON.parse(e.data);
+  // jazyk overlayu: pri prvej správe ho zapneme, pri zmene stránku načítame znova
+  const lang = state.overlay.lang || 'sk';
+  if (overlayLang === null) { overlayLang = lang; startI18n(lang); }
+  else if (lang !== overlayLang) { location.reload(); return; }
+  if (DEMO) state.live = demoLive();
+  render();
+};
+
+const nick = (id, fallback) => { const p = state.players[id]; return (p && p.nick) || fallback; };
+// Tím na danej strane: vybraný tím zo záložky Tímy, inak ručne napísané meno
+function teamOf(side) {
+  const o = state.overlay;
+  const id = side === 'CT' ? o.ctTeam : o.tTeam;
+  return (state.teams || []).find((t) => t.id === id) || null;
+}
+const teamName = (side) => {
+  const t = teamOf(side);
+  return (t && t.name) || (side === 'CT' ? state.overlay.ctName || 'Counter-Terrorists' : state.overlay.tName || 'Terrorists');
+};
+const initials = (name) => name.split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+
+// ---------- Farby ----------
+// Z hex farby (#5b9ef0) vyrobíme tmavšiu verziu, priehľadnú verziu
+// a zistíme, či na nej má byť čierny alebo biely text.
+function hexToRgb(h) { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
+function applyColors() {
+  const o = state.overlay;
+  const root = document.documentElement.style;
+  root.setProperty('--op', o.opacity);
+  for (const side of ['CT', 'T']) {
+    const k = side.toLowerCase();
+    const t = teamOf(side);
+    const hex = o.useTeamColors && t && t.color ? t.color : (side === 'CT' ? '#5b9ef0' : '#f0a73a');
+    const [r, g, b] = hexToRgb(hex);
+    const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    root.setProperty(`--${k}`, hex);
+    root.setProperty(`--${k}-dark`, `rgb(${r * .3 | 0},${g * .3 | 0},${b * .3 | 0})`);
+    root.setProperty(`--${k}-a`, `rgba(${r},${g},${b},.38)`);
+    root.setProperty(`--${k}-b`, `rgba(${r},${g},${b},.12)`);
+    root.setProperty(`--${k}-ink`, lum > 0.55 ? `rgb(${r * .15 | 0},${g * .15 | 0},${b * .15 | 0})` : '#ffffff');
+  }
+  for (const [k, v] of Object.entries(o.show || {})) document.body.classList.toggle('no-' + k, !v);
+}
+
+function render() {
+  applyColors();
+  const { live } = state;
+  const m = live.map;
+  const phase = m ? m.phase : null;                 // warmup | live | gameover
+  const rp = live.roundPhase;                        // freezetime | live | over
+  const players = Object.entries(live.players).map(([id, p]) => ({ id, ...p }));
+
+  renderScene(live);
+  $('top').classList.toggle('show', !!m);
+  if (!m) return;
+
+  renderScorebar(m, live);
+  $('warmup').classList.toggle('show', phase === 'warmup');
+  $('freeze').classList.toggle('show', phase === 'live' && rp === 'freezetime');
+  renderEconomy(players);
+  renderHistory(live.history);
+  renderRoundEnd(live, players, phase === 'live' && rp === 'over');
+  renderFinal(m, players, phase === 'gameover');
+
+  const hideSides = phase === 'gameover';
+  $('left').classList.toggle('hide', hideSides);
+  $('right').classList.toggle('hide', hideSides);
+  renderPlayers(players, live.observed);
+  renderObserved(players.find((p) => p.id === live.observed), phase === 'live');
+  renderFeed(live.feed);
+
+  const inRound = phase === 'live' && (rp === 'live' || rp === 'freezetime');
+  renderRadar(m, players, live.observed, phase !== 'gameover');
+  renderDuel(players, live, phase === 'live' && rp === 'live');
+  renderHalftimeStats(live, m);
+  renderSeriesDots();
+  renderSpotlight(players.find((p) => p.id === live.observed), inRound && !DEMO);
+}
+
+// Nastaví HTML iba vtedy, keď sa naozaj zmenilo. Keby sme ho prepisovali
+// pri každej správe zo servera (4× za sekundu), animácie by stále začínali odznova.
+function setHtml(el, html) {
+  if (el._html === html) return;
+  el._html = html;
+  el.innerHTML = html;
+}
+
+// ---------- Scorebar ----------
+function renderScorebar(m, live) {
+  $('ctName').textContent = teamName('CT'); $('tName').textContent = teamName('T');
+  for (const side of ['CT', 'T']) {
+    const el = $(side.toLowerCase() + 'Logo');
+    const t = teamOf(side);
+    const key = t && t.logo ? t.id + t.logo.length : (t && t.short) || initials(teamName(side));
+    if (el._key === key) continue; // logo meníme iba keď sa zmení (aby obrázok neblikal)
+    el._key = key;
+    el.classList.toggle('img', !!(t && t.logo));
+    el.innerHTML = t && t.logo ? `<img src="${t.logo}" alt="">` : esc((t && t.short) || initials(teamName(side)));
+  }
+  for (const side of ['ct', 't']) {
+    const el = $(side + 'Score');
+    if (lastScore[side] !== null && m[side] !== lastScore[side]) {
+      el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); // reštart animácie
+      const team = $(side + 'Team');
+      team.classList.remove('sweep'); void team.offsetWidth; team.classList.add('sweep');
+    }
+    el.textContent = m[side];
+    lastScore[side] = m[side];
+  }
+  $('roundNo').textContent = m.phase === 'warmup' ? 'Rozcvička' : m.phase === 'gameover' ? 'Koniec' : `Kolo ${Math.min(m.round + 1, 99)}`;
+  $('title').textContent = state.overlay.title || m.name.replace(/^de_/, '').toUpperCase();
+}
+
+// Časovač beží plynulo: od servera vieme "zostáva X s" a kedy to prišlo
+setInterval(() => {
+  if (!state || !state.live.countdown) return;
+  const c = state.live.countdown;
+  const left = Math.max(0, c.ends_in - (Date.now() - c.at) / 1000);
+  const bomb = c.phase === 'bomb' || c.phase === 'defuse';
+  $('timer').innerHTML = (bomb ? ICON.bomb + ' ' : '') + `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
+  $('mid').classList.toggle('bomb', bomb);
+  $('timer').classList.toggle('hurry', !bomb && c.phase === 'live' && left <= 10);
+  $('bombbar').style.opacity = bomb ? 1 : 0;
+  // dĺžku lišty počítame od času, ktorý ostával, keď bomba padla
+  if (bomb && !bombTotal) bombTotal = Math.max(c.ends_in, 1);
+  if (!bomb) bombTotal = 0;
+  if (bomb) $('bombbar').firstChild.style.width = Math.min(100, (left / bombTotal) * 100) + '%';
+}, 100);
+
+// ---------- Freezetime: peniaze a typ nákupu ----------
+function renderEconomy(players) {
+  for (const side of ['CT', 'T']) {
+    const team = players.filter((p) => p.team === side);
+    const cash = team.reduce((s, p) => s + (p.state.money || 0), 0);
+    const equip = team.reduce((s, p) => s + (p.state.equip_value || 0), 0) / Math.max(1, team.length);
+    const [label, cls] = equip >= 3500 ? ['Full buy', 'full'] : equip >= 1800 ? ['Force buy', 'force'] : ['Eco', 'eco'];
+    const k = side.toLowerCase();
+    $(k + 'Money').textContent = money(cash);
+    $(k + 'Buy').textContent = label;
+    $(k + 'Buy').className = 'buy ' + cls;
+  }
+}
+
+function renderHistory(history) {
+  const total = Math.max(24, history.length);
+  let html = '';
+  for (let i = 0; i < total; i++) {
+    if (i === 12) html += '<div class="half"></div>';
+    const h = history[i];
+    html += h ? `<div class="h ${h.winner.toLowerCase()}" style="--i:${i}" title="${esc(h.reason)}">${REASON_ICON[h.reason] || ''}</div>` : `<div class="h" style="--i:${i}"></div>`;
+  }
+  setHtml($('history'), html);
+}
+
+// ---------- Koniec kola ----------
+function renderRoundEnd(live, players, visible) {
+  const el = $('roundEnd');
+  el.classList.toggle('show', visible && !!live.lastRound);
+  if (!visible || !live.lastRound) return;
+  const { winner, reason } = live.lastRound;
+  const color = winner === 'CT' ? 'var(--ct)' : 'var(--t)';
+  const dark = winner === 'CT' ? 'var(--ct-ink)' : 'var(--t-ink)';
+  const best = [...players].sort((a, b) => (b.state.round_totaldmg || 0) - (a.state.round_totaldmg || 0))
+    .filter((p) => (p.state.round_kills || 0) > 0).slice(0, 3);
+  setHtml(el, `
+    <div class="head" style="background:${color};color:${dark}"><span>${esc(teamName(winner))} vyhrali kolo</span></div>
+    <div class="reason">${REASON_ICON[reason] || ''} ${esc(reason)}</div>
+    ${best.length ? `<div class="mvp">${best.map((p, i) => `<span>${i === 0 ? '<b>★ ' : ''}${esc(nick(p.id, p.name))}${i === 0 ? '</b>' : ''}
+      <span style="color:var(--dim)"> ${p.state.round_kills} K, ${p.state.round_totaldmg || 0} dmg</span></span>`).join('')}</div>` : ''}
+    ${live.lastRound.clutch && live.lastRound.clutch.result ? `<div class="clutchres ${live.lastRound.clutch.result}">${esc(nick(live.lastRound.clutch.id, live.lastRound.clutch.name))}
+      ${live.lastRound.clutch.result === 'won' ? `vyhral clutch 1v${live.lastRound.clutch.vs}!` : `nevyhral clutch 1v${live.lastRound.clutch.vs}`}</div>` : ''}`);
+}
+
+// ---------- Koniec zápasu ----------
+function renderFinal(m, players, visible) {
+  const el = $('final');
+  el.classList.toggle('show', visible);
+  if (!visible) return;
+  const winSide = m.ct > m.t ? 'CT' : m.t > m.ct ? 'T' : null;
+  const mvp = [...players].sort((a, b) => b.stats.kills - a.stats.kills || a.stats.deaths - b.stats.deaths)[0];
+  const rows = ['CT', 'T'].map((side) => players.filter((p) => p.team === side)
+    .sort((a, b) => b.stats.kills - a.stats.kills)
+    .map((p, i) => `<tr style="--i:${i + (side === 'T' ? 5 : 0)}"><td style="color:var(--${side.toLowerCase()})">${esc(nick(p.id, p.name))}</td><td>${p.stats.kills}</td>
+      <td>${p.stats.assists}</td><td>${p.stats.deaths}</td>
+      <td>${p.stats.deaths ? (p.stats.kills / p.stats.deaths).toFixed(2) : p.stats.kills}</td><td>${p.stats.mvps}</td></tr>`).join('')).join('');
+  setHtml(el, `
+    <div class="winner" style="background:${winSide ? `var(--${winSide.toLowerCase()})` : '#333'};color:${winSide === 'CT' ? 'var(--ct-ink)' : 'var(--t-ink)'}">
+      ${winSide ? esc(teamName(winSide)) + ' vyhrávajú zápas' : 'Remíza'}</div>
+    <div class="fscore num"><span class="ct">${m.ct}</span> : <span class="t">${m.t}</span></div>
+    ${mvp ? `<div><div class="mvpbox">MVP zápasu <b>★ ${esc(nick(mvp.id, mvp.name))}</b> ${mvp.stats.kills} killov</div></div>` : ''}
+    <table class="num"><tr><th>Hráč</th><th>K</th><th>A</th><th>D</th><th>K/D</th><th>MVP</th></tr>${rows}</table>`);
+}
+
+// ---------- Karty hráčov ----------
+function createCard(id) {
+  const el = document.createElement('div');
+  el.className = 'pl';
+  el.innerHTML = `<div class="hpbg"></div><div class="hit"></div><div class="flash"></div>
+    <div class="slot"></div><div class="hp num"></div>
+    <div class="info">
+      <div class="row"><span class="name"></span><span class="gun"></span></div>
+      <div class="row"><span class="money num"></span><span class="icons"></span></div>
+    </div>`;
+  el._hp = 100;
+  el.classList.add('enter');
+  el.style.setProperty('--d', Object.keys(cards).length % 5 * 70 + 'ms'); // postupne, jeden po druhom
+  setTimeout(() => el.classList.remove('enter'), 1200);
+  cards[id] = el;
+  return el;
+}
+
+function renderPlayers(players, observedId) {
+  for (const p of players) {
+    const el = cards[p.id] || createCard(p.id);
+    const sideEl = p.team === 'CT' ? $('left') : $('right');
+    if (el.parentNode !== sideEl) sideEl.appendChild(el); // pri polčase sa presunie na druhú stranu
+    const s = p.state || {};
+    const hp = s.health || 0;
+    const ws = p.weapons || [];
+
+    const justDied = hp <= 0 && el._hp > 0;
+    if (justDied) { el._died = Date.now(); }
+    const dying = el._died && Date.now() - el._died < 900;
+    el.className = `pl ${p.team.toLowerCase()} ${hp <= 0 ? 'dead' : ''} ${hp > 0 && hp <= 25 ? 'low' : ''} ${p.id === observedId ? 'obs' : ''}` +
+      `${dying ? ' died' : ''}${el.classList.contains('enter') ? ' enter' : ''}`;
+    el.style.order = p.slot ?? 99;
+    if (hp < el._hp && hp > 0) { const h = el.querySelector('.hit'); h.classList.remove('go'); void h.offsetWidth; h.classList.add('go'); }
+    el._hp = hp;
+
+    el.querySelector('.hpbg').style.transform = `scaleX(${hp / 100})`;
+    el.querySelector('.flash').style.opacity = (s.flashed || 0) / 255 * 0.55;
+    el.querySelector('.slot').textContent = p.slot ?? '';
+    setHtml(el.querySelector('.hp'), hp > 0 ? String(hp) : ICON.skull);
+    el.querySelector('.name').textContent = nick(p.id, p.name);
+    const w = mainWeapon(ws);
+    setHtml(el.querySelector('.gun'), hp > 0 && w ? gunIcon(w) : '');
+    el.querySelector('.money').textContent = money(s.money);
+    const hasBomb = ws.some((x) => x.type === 'C4');
+    setHtml(el.querySelector('.icons'),
+      (hp > 0 ? nadesHtml(ws) : '') +
+      (hasBomb ? `<span class="bomb">${itemIcon('c4', ICON.bomb)}</span>` : '') +
+      (s.defusekit && hp > 0 ? `<span class="kit">${itemIcon('defuser', ICON.kit)}</span>` : '') +
+      (s.armor > 0 && hp > 0 ? (s.helmet ? itemIcon('assaultsuit', ICON.helmet) : itemIcon('kevlar', ICON.armor)) : '') +
+      (s.round_kills ? `<span class="rk">${'<span>✦</span>'.repeat(Math.min(5, s.round_kills))}</span>` : '') +
+      `<span class="kd num"><b>${p.stats.kills}</b> / ${p.stats.deaths}</span>`);
+  }
+  // hráči, ktorí odišli zo zápasu, zmiznú
+  for (const id of Object.keys(cards)) if (!state.live.players[id]) { cards[id].remove(); delete cards[id]; }
+}
+
+// ---------- Sledovaný hráč ----------
+function renderObserved(p, visible) {
+  const el = $('obs');
+  el.classList.toggle('show', !!p && visible);
+  if (!p) return;
+  if (p.id !== lastObserved) { el.classList.remove('swap'); void el.offsetWidth; el.classList.add('swap'); lastObserved = p.id; }
+  const s = p.state || {};
+  const hp = s.health || 0;
+  const w = activeWeapon(p.weapons || []);
+  const color = p.team === 'CT' ? 'var(--ct)' : 'var(--t)';
+  const kd = p.stats.deaths ? (p.stats.kills / p.stats.deaths).toFixed(2) : p.stats.kills;
+  const ammo = w && w.ammo_clip != null ? `${w.ammo_clip}<small> / ${w.ammo_reserve}</small>` : '';
+  el.innerHTML = `<div class="bar" style="background:${color}"></div>
+    <div class="body">
+      <div class="top"><span class="oname">${esc(nick(p.id, p.name))}</span><span class="oteam">${esc(teamName(p.team))}</span></div>
+      <div class="ohp"><span class="num" style="width:44px">${hp}</span>
+        <div class="ohpbar"><div style="width:${hp}%;background:${hp <= 25 ? 'var(--red)' : 'var(--green)'}"></div></div>
+        <span style="color:#cfd5dd">${s.helmet ? ICON.helmet : ICON.armor} ${s.armor || 0}</span>
+        <span style="color:var(--green)">${money(s.money)}</span></div>
+      <div class="ostats num"><span><b>${p.stats.kills}</b>Killy</span><span><b>${p.stats.assists}</b>Asistencie</span>
+        <span><b>${p.stats.deaths}</b>Smrti</span><span><b>${kd}</b>K/D</span>
+        <span><b style="color:var(--gold)">${s.round_kills || 0}</b>V kole</span><span><b>${s.round_totaldmg || 0}</b>Dmg</span></div>
+    </div>
+    <div class="ogun"><div class="w">${w ? gunIcon(w) : ''}</div><div class="ammo num">${ammo}</div>${nadesHtml(p.weapons || [])}</div>`;
+}
+
+// ---------- Kill feed ----------
+function renderFeed(feed) {
+  const fresh = feed.filter((f) => f.type === 'kill' && f.time > shownKills).reverse();
+  for (const f of fresh) {
+    const div = document.createElement('div');
+    div.className = 'k';
+    div.innerHTML = `<span class="${f.team.toLowerCase()}">${esc(f.killer)}</span>
+      <span class="w">${gunIcon({ name: f.weapon })}</span>${f.hs ? `<span class="hs">${ICON.hs}</span>` : ''}
+      <span class="${(f.victimTeam || '').toLowerCase()}">${esc(f.victim)}</span>`;
+    $('feed').prepend(div);
+    while ($('feed').children.length > 5) $('feed').lastChild.remove();
+    if (!DEMO) {
+      setTimeout(() => div.classList.add('out'), 6000);
+      setTimeout(() => div.remove(), 6600);
+    }
+  }
+  for (const f of feed) if (f.type === 'kill') shownKills = Math.max(shownKills, f.time);
+}
+
+
+// =============================================================
+//  RADAR (minimapa)
+// =============================================================
+// Kalibrácia máp: kde je ľavý horný roh obrázka v herných súradniciach
+// a koľko herných jednotiek je 1 pixel (pri obrázku 1024×1024).
+// Vlastnú kalibráciu dáš do public/mapy/de_mapa.json: {"pos_x":-3230,"pos_y":1713,"scale":5}
+const RADAR_CALIB = {
+  de_dust2: [-2476, 3239, 4.4], de_mirage: [-3230, 1713, 5.0], de_inferno: [-2087, 3870, 4.9],
+  de_nuke: [-3453, 2887, 7.0], de_overpass: [-4831, 1781, 5.2], de_ancient: [-2953, 2164, 5.0],
+  de_anubis: [-2796, 3328, 5.22], de_vertigo: [-3168, 1762, 4.0], de_train: [-2308, 2078, 4.082],
+};
+const RADAR_SIZE = 340;
+let radarBounds = null;   // keď mapu nepoznáme, prispôsobíme sa pohybu hráčov
+let radarMapName = '';
+
+function radarProject(map, x, y) {
+  const own = state.radar.calib[map];
+  const c = own ? [own.pos_x, own.pos_y, own.scale] : RADAR_CALIB[map];
+  if (c) return [((x - c[0]) / c[2]) / 1024 * RADAR_SIZE, ((c[1] - y) / c[2]) / 1024 * RADAR_SIZE];
+  // neznáma mapa: rozsah podľa toho, kde sa hráči doteraz pohybovali
+  const b = radarBounds;
+  const w = Math.max(b.maxX - b.minX, b.maxY - b.minY, 500);
+  return [20 + (x - b.minX) / w * (RADAR_SIZE - 40), 20 + (b.maxY - y) / w * (RADAR_SIZE - 40)];
+}
+
+function renderRadar(m, players, observedId, visible) {
+  $('radar').classList.toggle('show', visible);
+  if (!visible) return;
+  if (radarMapName !== m.name) { // nová mapa
+    radarMapName = m.name; radarBounds = null;
+    const img = state.radar.files.find((f) => f.toLowerCase().replace(/\.\w+$/, '') === m.name.toLowerCase());
+    $('radarMap').style.backgroundImage = img ? `url('/mapy/${encodeURIComponent(img)}')` : '';
+    $('radarMap').classList.toggle('grid', !img);
+    $('radar').querySelector('.rname').textContent = m.name.replace(/^de_/, '');
+  }
+  for (const p of players) {
+    if (!p.pos) continue;
+    const [x, y] = p.pos;
+    const b = radarBounds || (radarBounds = { minX: x, maxX: x, minY: y, maxY: y });
+    b.minX = Math.min(b.minX, x); b.maxX = Math.max(b.maxX, x); b.minY = Math.min(b.minY, y); b.maxY = Math.max(b.maxY, y);
+  }
+  const box = $('radarDots');
+  const seen = new Set();
+  for (const p of players) {
+    if (!p.pos) continue;
+    seen.add(p.id);
+    let dot = box.querySelector(`[data-id="${p.id}"]`);
+    if (!dot) { dot = document.createElement('div'); dot.dataset.id = p.id; box.appendChild(dot); }
+    const [px, py] = radarProject(m.name, p.pos[0], p.pos[1]);
+    const dead = (p.state.health || 0) <= 0;
+    dot.className = `rdot ${p.team.toLowerCase()}${p.id === observedId ? ' obs' : ''}${dead ? ' dead' : ''}${(p.weapons || []).some((w) => w.type === 'C4') ? ' bomb' : ''}`;
+    dot.textContent = p.slot ?? '';
+    dot.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px)`;
+  }
+  box.querySelectorAll('.rdot').forEach((d) => { if (!seen.has(d.dataset.id)) d.remove(); });
+}
+
+// =============================================================
+//  1v1 a CLUTCH
+// =============================================================
+function renderDuel(players, live, visible) {
+  const ct = players.filter((p) => p.team === 'CT' && p.state.health > 0);
+  const t = players.filter((p) => p.team === 'T' && p.state.health > 0);
+  const on = visible && ct.length === 1 && t.length === 1;
+  $('duel').classList.toggle('show', on);
+  const clutch = live.clutch;
+  const clutchOn = visible && !on && clutch && !clutch.result && clutch.vs >= 2;
+  $('clutch').classList.toggle('show', !!clutchOn);
+  if (clutchOn) {
+    const color = clutch.side === 'CT' ? 'var(--ct)' : 'var(--t)';
+    setHtml($('clutch'), `<span class="cname" style="color:${color}">${esc(nick(clutch.id, clutch.name))}</span>
+      <span class="cvs">1v${clutch.vs}</span><span class="clbl">clutch</span>`);
+  }
+  if (!on) return;
+  const card = (p) => {
+    const w = activeWeapon(p.weapons || []);
+    const kd = p.stats.deaths ? (p.stats.kills / p.stats.deaths).toFixed(2) : p.stats.kills;
+    return `<div class="dp ${p.team.toLowerCase()}"><div class="dname">${esc(nick(p.id, p.name))}</div>
+      <div class="dhp" style="color:${p.state.health <= 25 ? 'var(--red)' : 'var(--text)'}">${p.state.health}</div>
+      ${w ? gunIcon(w) : ''}<div class="dstat">${p.state.round_kills || 0} killy v kole, K/D ${kd}</div></div>`;
+  };
+  setHtml($('duel'), card(ct[0]) + '<div class="vs">VS</div>' + card(t[0]));
+}
+
+// =============================================================
+//  ŠTATISTIKY TÍMOV + GRAF EKONOMIKY
+// =============================================================
+// Tím A začal na CT. Po 12. kole je A na T.
+const sideOfSlot = (slot, history) => ((slot === 'A') === (history.length < 12)) ? 'CT' : 'T';
+
+function teamBadge(side) {
+  const t = teamOf(side);
+  return `<span class="tl" style="color:var(--${side.toLowerCase()})">${t && t.logo ? `<img src="${t.logo}" alt="">` : ''}${esc(teamName(side))}</span>`;
+}
+
+function statsHtml(live) {
+  const A = live.teamStats.A, B = live.teamStats.B;
+  const sA = sideOfSlot('A', live.history), sB = sideOfSlot('B', live.history);
+  const pct = (a, b) => (b ? Math.round(a / b * 100) : 0) + ' %';
+  const rows = [
+    ['Vyhrané kolá', A.rounds, B.rounds],
+    ['Killy', A.kills, B.kills],
+    ['Headshoty', pct(A.hs, A.kills), pct(B.hs, B.kills), A.hs / Math.max(1, A.kills), B.hs / Math.max(1, B.kills)],
+    ['Prvý kill v kole', A.firstKills, B.firstKills],
+    ['Výhra po prvom kille', `${A.firstKillWins}/${A.firstKills}`, `${B.firstKillWins}/${B.firstKills}`, A.firstKillWins / Math.max(1, A.firstKills), B.firstKillWins / Math.max(1, B.firstKills)],
+    ['Pištoľové kolá', A.pistolWins, B.pistolWins],
+    ['Vyhrané clutche', `${A.clutchesWon}/${A.clutches}`, `${B.clutchesWon}/${B.clutches}`, A.clutchesWon, B.clutchesWon],
+  ];
+  const bar = (v, max, side, cls) => `<div class="bar ${cls}"><div style="width:${max ? v / max * 100 : 0}%;background:var(--${side.toLowerCase()})"></div></div>`;
+  return `<h2>Štatistiky tímov</h2>
+    <div class="sthead">${teamBadge(sA)}${teamBadge(sB)}</div>
+    ${rows.map(([lbl, a, b, na = +a, nb = +b], i) => {
+      const max = Math.max(na, nb);
+      return `<div class="strow" style="--i:${i}"><span class="v a num">${a}</span>${bar(na, max, sA, 'a')}<span class="lbl">${lbl}</span>${bar(nb, max, sB, 'b')}<span class="v b num">${b}</span></div>`;
+    }).join('')}
+    ${econChart(live, sA, sB)}`;
+}
+
+// Graf: hodnota výbavy tímu na začiatku každého kola (čiary A a B)
+function econChart(live, sA, sB) {
+  const pts = live.econ;
+  if (pts.length < 2) return '';
+  const W = 848, H = 120, max = Math.max(1000, ...pts.flatMap((e) => [e.A.equip, e.B.equip]));
+  const xy = (e, i, k) => `${(i / (pts.length - 1) * W).toFixed(1)},${(H - e[k].equip / max * (H - 10)).toFixed(1)}`;
+  const line = (k, side) => `<polyline fill="none" stroke="var(--${side.toLowerCase()})" stroke-width="3" points="${pts.map((e, i) => xy(e, i, k)).join(' ')}"/>`;
+  return `<div class="econ"><div class="lbl">Hodnota výbavy na začiatku kola</div>
+    <svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><line x1="0" y1="${H - 1}" x2="${W}" y2="${H - 1}" stroke="rgba(255,255,255,.1)"/>
+    ${line('A', sA)}${line('B', sB)}</svg></div>`;
+}
+
+function renderHalftimeStats(live, m) {
+  const on = !!(state.overlay.show.halftimeStats && m.phase === 'live' && live.history.length === 12 && live.roundPhase === 'freezetime');
+  $('tstats').classList.toggle('show', on);
+  if (on) setHtml($('tstats'), statsHtml(live));
+}
+
+// =============================================================
+//  SÉRIA: kosoštvorčeky pri skóre (koľko máp tím vyhral)
+// =============================================================
+function renderSeriesDots() {
+  const sr = state.series;
+  for (const side of ['CT', 'T']) {
+    const el = $(side.toLowerCase() + 'Dots');
+    const t = teamOf(side);
+    const slot = sr && t ? (t.id === sr.teamA ? 'A' : t.id === sr.teamB ? 'B' : null) : null;
+    if (!slot || sr.bestOf === 1) { setHtml(el, ''); continue; }
+    const need = Math.ceil(sr.bestOf / 2);
+    setHtml(el, Array.from({ length: need }, (_, i) => `<i class="${i < sr.score[slot] ? 'on' : ''}"></i>`).join(''));
+  }
+}
+
+// =============================================================
+//  UKÁŽKA HRÁČA – keď kamera prepne na iného hráča
+// =============================================================
+let spotFor = null, spotTimer = null;
+function renderSpotlight(p, visible) {
+  const el = $('spot');
+  if (!p || !visible) { el.classList.remove('show'); spotFor = p ? p.id : null; return; }
+  if (p.id === spotFor) return;
+  spotFor = p.id;
+  const saved = state.players[p.id] || {};
+  const lb = (state.leaderboard || []).find((r) => r.steamid === p.id);
+  const color = p.team === 'CT' ? 'var(--ct)' : 'var(--t)';
+  const name = nick(p.id, p.name);
+  const st = lb ? [['Zápasy', lb.matches], ['Killy', lb.kills], ['K/D', lb.kd], ['MVP', lb.mvps]]
+                : [['Killy', p.stats.kills], ['Smrti', p.stats.deaths], ['MVP', p.stats.mvps]];
+  el.innerHTML = `<div class="ph" style="background:${color}">${saved.photo ? `<img src="${saved.photo}" alt="">` : esc(initials(name))}</div>
+    <div><div class="sname">${esc(name)}</div><div class="steam">${esc(teamName(p.team))}${lb ? ', celý turnaj' : ', tento zápas'}</div>
+    <div class="sstats num">${st.map(([k, v]) => `<span><b>${v}</b>${k}</span>`).join('')}</div></div>`;
+  el.classList.add('show');
+  clearTimeout(spotTimer);
+  spotTimer = setTimeout(() => el.classList.remove('show'), 4500);
+}
+
+// =============================================================
+//  SCÉNY (réžia): úvod, prestávka, štatistiky, pavúk, tabuľka, výber máp
+// =============================================================
+function renderScene(live) {
+  const sc = state.scene || { name: 'none' };
+  const el = $('scene');
+  const full = sc.name === 'intro' || sc.name === 'break';
+  const on = sc.name !== 'none';
+  el.className = on ? `on ${full ? 'full sc-full' : 'dim'}` : '';
+  document.body.classList.toggle('scene-on', on);
+  document.body.classList.toggle('scene-full', on && full);
+  document.body.classList.toggle('scene-dim', on && !full);
+  if (!on) { setHtml(el, ''); return; }
+
+  if (full) {
+    const sr = state.series;
+    const teamCard = (side) => {
+      const t = teamOf(side);
+      const roster = t && t.players ? t.players.split(',').map((x) => x.trim()).filter(Boolean) : [];
+      const c = `var(--${side.toLowerCase()})`;
+      return `<div class="sc-team"><div class="lg ${t && t.logo ? 'img' : ''}" style="background:var(--${side.toLowerCase()}-dark);color:${c}">
+        ${t && t.logo ? `<img src="${t.logo}" alt="">` : esc((t && t.short) || initials(teamName(side)))}</div>
+        <div class="nm" style="color:${c}">${esc(teamName(side))}</div>
+        ${roster.length ? `<div class="roster">${roster.map(esc).join('<br>')}</div>` : ''}</div>`;
+    };
+    const head = sc.text || (sc.name === 'intro' ? 'Začíname o chvíľu' : 'Prestávka');
+    const seriesLine = sr && sr.bestOf > 1 ? `<div class="sc-sub">Séria na ${sr.bestOf} mapy: ${sr.score.A} : ${sr.score.B}</div>` : '';
+    setHtml(el, `<div class="sc-title">${esc(state.overlay.title || 'CS2 turnaj')}</div>
+      <div class="sc-head">${esc(head)}</div>
+      ${sc.until ? '<div class="sc-cd num" id="cd">0:00</div>' : ''}
+      ${seriesLine}
+      <div class="sc-teams">${teamCard('CT')}<div class="sc-vs">VS</div>${teamCard('T')}</div>`);
+    return;
+  }
+
+  let inner = '';
+  if (sc.name === 'stats') inner = `<div class="sc-box stpanel show">${statsHtml(live)}</div>`;
+  if (sc.name === 'leaderboard') {
+    const rows = (state.leaderboard || []).slice(0, 10);
+    inner = `<div class="sc-box"><h2>Tabuľka hráčov</h2><table class="sc-lb num">
+      <tr><th></th><th>Hráč</th><th>Zápasy</th><th>Killy</th><th>K/D</th><th>MVP</th><th>Body</th></tr>
+      ${rows.map((r, i) => `<tr style="--i:${i}"><td>${i + 1}</td><td>${esc(r.name)}</td><td>${r.matches}</td><td>${r.kills}</td><td>${r.kd}</td><td>${r.mvps}</td><td style="color:var(--sand)">${r.points}</td></tr>`).join('')}
+      </table>${rows.length ? '' : '<p class="sc-sub" style="margin-top:12px">Zatiaľ žiadny dohraný zápas.</p>'}</div>`;
+  }
+  if (sc.name === 'bracket') {
+    const b = state.bracket;
+    const names = ['Finále', 'Semifinále', 'Štvrťfinále', 'Osemfinále'];
+    inner = `<div class="sc-box"><h2>Pavúk turnaja</h2>${b ? `<div class="sc-br">${b.rounds.map((round, r) => `<div class="rd">
+      <div class="rdn">${names[b.rounds.length - 1 - r] || 'Kolo ' + (r + 1)}</div>
+      ${round.map((mm) => `<div class="m">${['a', 'b'].map((k) => `<div class="${mm.winner ? (mm.winner === mm[k] ? 'w' : 'l') : ''}">${esc(mm[k] || '–')}</div>`).join('')}</div>`).join('')}
+      </div>`).join('')}</div>` : '<p class="sc-sub">Pavúk ešte nie je vytvorený.</p>'}</div>`;
+  }
+  if (sc.name === 'veto') {
+    const sr = state.series;
+    const tn = (slot) => { const t = (state.teams || []).find((x) => x.id === (slot === 'A' ? sr.teamA : sr.teamB)); return t ? t.name : (slot === 'A' ? 'Tím A' : 'Tím B'); };
+    const tc = (slot) => { const t = (state.teams || []).find((x) => x.id === (slot === 'A' ? sr.teamA : sr.teamB)); return t ? t.color : 'var(--sand)'; };
+    if (!sr) inner = '<div class="sc-box"><h2>Výber máp</h2><p class="sc-sub">Séria nie je nastavená.</p></div>';
+    else {
+      const ACT = { ban: 'Ban', pick: 'Pick', decider: 'Rozhodujúca' };
+      inner = `<div class="sc-box"><h2>Výber máp – ${esc(tn('A'))} vs ${esc(tn('B'))}, Best of ${sr.bestOf}</h2><div class="veto">
+        ${sr.pool.map((map, i) => {
+          const v = sr.veto.find((x) => x.map === map);
+          const res = sr.results[map];
+          return `<div class="vmap ${v ? v.action : ''}" style="--i:${i}${v && v.team && v.action === 'pick' ? `;box-shadow:inset 0 -4px ${tc(v.team)}` : ''}">
+            ${res ? `<div class="res" style="color:${tc(res.winner)}">${esc(tn(res.winner))} ${esc(res.score)}</div>` : ''}
+            <div class="mn">${esc(map.replace(/^de_/, ''))}</div>
+            <div class="st" style="color:${v && v.team ? tc(v.team) : 'var(--dim)'}">${v ? ACT[v.action] + (v.team ? ' – ' + esc(tn(v.team)) : '') : ''}</div></div>`;
+        }).join('')}</div>
+        ${sr.next ? `<div class="vnext">Na rade: <b>${esc(tn(sr.next.split(' ')[1]))}</b> – ${sr.next.startsWith('ban') ? 'banuje mapu' : 'vyberá mapu'}</div>` : ''}</div>`;
+    }
+  }
+  setHtml(el, inner);
+}
+
+// odpočet na úvodnej obrazovke / prestávke
+setInterval(() => {
+  const cd = document.getElementById('cd');
+  if (!cd || !state || !state.scene || !state.scene.until) return;
+  const left = Math.max(0, (state.scene.until - Date.now()) / 1000);
+  cd.textContent = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
+}, 250);
+
+// ---------- Ukážkové dáta pre náhľad ----------
+function demoLive() {
+  const names = [['Šimon', 'CT', 87, 'weapon_m4a1_silencer'], ['Peťo', 'CT', 0, 'weapon_awp'], ['Maťo', 'CT', 100, 'weapon_famas'],
+    ['Kubo', 'CT', 23, 'weapon_m4a1'], ['Tomáš', 'CT', 64, 'weapon_mp9'], ['Adam', 'T', 0, 'weapon_ak47'], ['Samo', 'T', 100, 'weapon_ak47'],
+    ['Filip', 'T', 45, 'weapon_awp'], ['Dávid', 'T', 0, 'weapon_galilar'], ['Marek', 'T', 91, 'weapon_ak47']];
+  const players = {};
+  const mode = new URLSearchParams(location.search).get('demo') || 'live'; // live | freeze | over | final | duel | clutch
+  if (mode === 'duel') names.forEach((n, i) => { if (![0, 6].includes(i)) n[2] = 0; });
+  if (mode === 'clutch') names.forEach((n, i) => { if (i < 5 && i !== 2) n[2] = 0; });
+  names.forEach(([name, team, hp, gun], i) => {
+    // pozície na Mirage (približne) – aby bolo na radare čo vidieť
+    const pos = team === 'CT' ? [-1500 + i * 180, -2000 + (i % 3) * 300] : [400 - (i - 5) * 260, -300 - ((i - 5) % 3) * 280];
+    players['demo' + i] = { name, team, slot: (i + 1) % 10, pos,
+      state: { health: hp, armor: hp ? 100 : 0, helmet: true, money: 1200 + i * 650, round_kills: i % 3, round_totaldmg: 40 + i * 17, defusekit: team === 'CT' && i % 2 === 0, equip_value: 4700 },
+      weapons: [{ name: gun, type: gun.includes('awp') ? 'SniperRifle' : 'Rifle', state: 'active', ammo_clip: 21, ammo_reserve: 90 },
+        { name: 'weapon_smokegrenade', type: 'Grenade' }, { name: 'weapon_flashbang', type: 'Grenade' },
+        ...(name === 'Samo' ? [{ name: 'weapon_c4', type: 'C4' }] : [])],
+      stats: { kills: 4 + (i * 7) % 11, assists: i % 4, deaths: 3 + (i * 5) % 7, mvps: i % 3 } };
+  });
+  const st = (r, k, h, f, fw, p, c, cw) => ({ rounds: r, kills: k, hs: h, firstKills: f, firstKillWins: fw, pistolWins: p, clutches: c, clutchesWon: cw });
+  return {
+    teamStats: { A: st(8, 61, 29, 8, 6, 1, 3, 2), B: st(6, 52, 21, 6, 4, 1, 2, 0) },
+    econ: Array.from({ length: 14 }, (_, i) => ({ round: i, A: { equip: [1000, 3200, 18500, 22000, 24500, 9000, 23000, 25000, 26000, 21000, 24000, 25500, 1000, 4000][i] },
+      B: { equip: [1000, 1200, 4500, 19500, 21000, 23000, 6000, 20000, 22500, 24000, 8000, 21000, 1000, 2500][i] } })),
+    clutch: mode === 'clutch' ? { id: 'demo2', name: 'Maťo', side: 'CT', vs: 3, result: null } : null, map: { name: 'de_mirage', phase: mode === 'final' ? 'gameover' : 'live', round: 14, ct: mode === 'final' ? 13 : 8, t: 6 },
+    roundPhase: mode === 'freeze' ? 'freezetime' : mode === 'over' ? 'over' : 'live', observed: 'demo0',
+    lastRound: { winner: 'CT', reason: 'Bomba zneškodnená' },
+    countdown: { phase: mode === 'freeze' ? 'freezetime' : 'live', ends_in: mode === 'freeze' ? 12 : 75, at: Date.now() }, players,
+    history: 'CCTCTTCCTCCTTC'.split('').map((c, i) => ({ winner: c === 'C' ? 'CT' : 'T', reason: ['Eliminácia', 'Bomba vybuchla', 'Bomba zneškodnená', 'Čas vypršal'][i % 4] })),
+    feed: [{ type: 'kill', time: 1, team: 'CT', killer: 'Šimon', victim: 'Adam', victimTeam: 'T', weapon: 'weapon_m4a1_silencer', hs: true },
+      { type: 'kill', time: 2, team: 'T', killer: 'Filip', victim: 'Peťo', victimTeam: 'CT', weapon: 'weapon_awp', hs: false },
+      { type: 'kill', time: 3, team: 'CT', killer: 'Kubo', victim: 'Dávid', victimTeam: 'T', weapon: 'weapon_m4a1', hs: false }] };
+}
+</script>
+</body>
+</html>

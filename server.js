@@ -1,0 +1,897 @@
+// =============================================================
+//  CS2 Kamarátsky turnaj – server pre Game State Integration (GSI)
+// =============================================================
+//  Ako to funguje (v skratke):
+//  1. CS2 u každého hráča posiela každých pár stotín sekundy JSON
+//     so stavom hry na adresu z .cfg súboru (POST /gsi).
+//  2. Tento server dáta spojí dokopy (podľa steamid hráča),
+//     drží "živý" stav zápasu a keď zápas skončí (phase = gameover),
+//     uloží výsledok do data/turnaj.json.
+//  3. Prehliadač (public/index.html) sa pripojí na /events a server
+//     mu posiela nový stav vždy, keď sa niečo zmení (Server-Sent Events).
+//
+//  Spustenie:  node server.js
+//  Nepotrebuje žiadne npm balíčky – iba Node.js 18+.
+// =============================================================
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const { execFile, spawn } = require('child_process');
+
+// ---- Nastavenia -------------------------------------------------
+const CONFIG = {
+  port: 3000,
+  // Musí byť rovnaký ako "token" v gamestate_integration_turnaj.cfg
+  token: 'turnaj-tajne-heslo',
+  // Body za zápas do tabuľky
+  points: { win: 3, draw: 1, loss: 0 },
+};
+
+const DATA_FILE = path.join(__dirname, 'data', 'turnaj.json');
+const PUBLIC_DIR = path.join(__dirname, 'public');
+
+// ---- Predvolené nastavenia overlayu --------------------------------
+const OVERLAY_DEFAULTS = {
+  title: '', ctName: '', tName: '', ctTeam: '', tTeam: '',
+  lang: 'sk',             // jazyk overlayu: sk | en
+  opacity: 0.92,          // priehľadnosť panelov
+  useTeamColors: false,   // farby tímov namiesto modrej/oranžovej
+  autoSwap: true,         // po 12. kole vymeniť strany
+  show: { players: true, observed: true, feed: true, economy: true, history: true, roundEnd: true, final: true, title: true,
+          radar: true, duel: true, clutch: true, spotlight: true, seriesDots: true, halftimeStats: true },
+};
+
+function swapSides() {
+  const o = { ...OVERLAY_DEFAULTS, ...(db.overlay || {}) };
+  db.overlay = { ...o, ctName: o.tName, tName: o.ctName, ctTeam: o.tTeam, tTeam: o.ctTeam };
+}
+
+// ---- Trvalé dáta (ukladajú sa na disk) ---------------------------
+//  players: { steamid: { name, nick } }   – kto už hral
+//  matches: [ { id, date, map, ct, t, players:[...] } ]
+//  bracket: pavúk turnaja (alebo null)
+let db = loadDb();
+
+function loadDb() {
+  try {
+    return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+  } catch {
+    return { players: {}, matches: [], bracket: null };
+  }
+}
+
+function saveDb() {
+  fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
+  fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2));
+}
+
+// ---- Živý stav aktuálneho zápasu (iba v pamäti) -------------------
+let live = newLive();
+
+function newLive(map) {
+  return {
+    map: map ? readMap(map) : null, // názov mapy, skóre, kolo, fáza
+    players: {},                    // steamid -> posledné známe dáta
+    feed: [],                       // udalosti (kill, kolo, bomba)
+    bomb: null,
+    countdown: null,                // fáza kola + zostávajúci čas
+    roundPhase: null,               // freezetime | live | over
+    history: [],                    // [{winner:'CT', reason:'Eliminácia'}] – priebeh kôl
+    lastRound: null,
+    observed: null,                 // steamid hráča, ktorého divák sleduje
+    clutch: null,                   // {id, name, side, vs, result} – jeden proti viacerým
+    roundFirstKill: null,           // 'A' alebo 'B' – kto dal v kole prvý kill
+    // Štatistiky tímov. 'A' = tím, ktorý začal na CT, 'B' = tím, ktorý začal na T
+    // (strany sa po polčase vymenia, tímy nie).
+    teamStats: { A: newTeamStats(), B: newTeamStats() },
+    econ: [],                       // [{round, A:{money, equip}, B:{...}}] – graf ekonomiky
+    finalized: false,               // už sme zápas uložili?
+    lastUpdate: 0,
+  };
+}
+
+function newTeamStats() {
+  return { rounds: 0, kills: 0, hs: 0, firstKills: 0, firstKillWins: 0, pistolWins: 0, clutchesWon: 0, clutches: 0 };
+}
+
+// Ktorý tím (A/B) je na danej strane v danom kole. Prvých 12 kôl je A na CT.
+function slotOf(side, roundIndex) {
+  return (side === 'CT') === (roundIndex < 12) ? 'A' : 'B';
+}
+
+function readMap(map) {
+  return {
+    name: map.name,
+    mode: map.mode,
+    phase: map.phase,          // warmup | live | intermission | gameover
+    round: map.round,
+    ct: map.team_ct ? map.team_ct.score : 0,
+    t: map.team_t ? map.team_t.score : 0,
+    ctName: map.team_ct && map.team_ct.name,
+    tName: map.team_t && map.team_t.name,
+  };
+}
+
+function addFeed(text, type = 'info') {
+  live.feed.unshift({ time: Date.now(), text, type });
+  live.feed = live.feed.slice(0, 40); // držíme len posledných 40
+}
+
+function displayName(steamid, fallback) {
+  const p = db.players[steamid];
+  return (p && p.nick) || (p && p.name) || fallback || steamid;
+}
+
+// =============================================================
+//  Spracovanie jedného GSI balíka
+// =============================================================
+function handleGSI(data) {
+  // 1) Overenie – bez správneho tokenu dáta ignorujeme
+  if (!data.auth || data.auth.token !== CONFIG.token) return false;
+
+  const map = data.map;
+  if (!map) return true; // hráč je v menu, nič nerobíme
+
+  // 2) Začal sa nový zápas?
+  const isNew =
+    !live.map ||
+    live.map.name !== map.name ||
+    (live.finalized && map.phase !== 'gameover') ||
+    (map.phase === 'warmup' && live.map.phase === 'live'); // reštart hry
+  if (isNew) {
+    live = newLive(map);
+    addFeed(`Nový zápas na mape ${map.name}`, 'start');
+  }
+
+  const before = live.map;
+  const now = readMap(map);
+  live.map = now;
+  const prevPhase = live.roundPhase;
+  live.roundPhase = (data.round && data.round.phase) || live.roundPhase; // freezetime | live | over
+  if (live.roundPhase === 'freezetime' && prevPhase !== 'freezetime') {
+    live.clutch = null;           // nové kolo – nový clutch
+    live.roundFirstKill = null;
+  }
+
+  // 3) Bomba
+  const bomb = data.round && data.round.bomb;
+  if (bomb && bomb !== live.bomb) {
+    if (bomb === 'planted') addFeed('Bomba položená!', 't');
+    if (bomb === 'defused') addFeed('Bomba zneškodnená!', 'ct');
+    if (bomb === 'exploded') addFeed('Bomba vybuchla!', 't');
+  }
+  if (bomb || live.roundPhase === 'freezetime') live.bomb = bomb || null;
+
+  // 4) Časovač kola – prehliadač si zvyšok dopočíta sám
+  if (data.phase_countdowns) {
+    live.countdown = {
+      phase: data.phase_countdowns.phase,
+      ends_in: parseFloat(data.phase_countdowns.phase_ends_in),
+      at: Date.now(),
+    };
+  }
+
+  // 5) Hráči. Najprv si odložíme starý stav, potom zapíšeme nový
+  //    a z rozdielu vyčítame, kto koho zabil.
+  const prevPlayers = live.players;
+  live.players = { ...live.players };
+  if (data.player && data.player.steamid) upsertPlayer(data.player.steamid, data.player);
+  if (data.allplayers) {
+    // Divák dostáva allplayers; jeho "player" = koho práve sleduje kamera
+    if (data.player && data.player.steamid) live.observed = data.player.steamid;
+    for (const [steamid, p] of Object.entries(data.allplayers)) upsertPlayer(steamid, p);
+  }
+  if (!isNew) detectKills(prevPlayers, live.players);
+
+  // 5b) Na začiatku kola (koniec nákupu) si zapíšeme peniaze tímov – pre graf ekonomiky
+  if (live.roundPhase === 'live' && prevPhase === 'freezetime') snapshotEconomy();
+
+  // 5c) Clutch: jeden hráč zostal sám proti jednému alebo viacerým
+  if (live.roundPhase === 'live' && !live.clutch) {
+    for (const side of ['CT', 'T']) {
+      const mine = aliveOf(side);
+      const theirs = aliveOf(side === 'CT' ? 'T' : 'CT');
+      if (mine.length === 1 && theirs.length >= 1 && Object.keys(live.players).length >= 4) {
+        const [id, p] = mine[0];
+        live.clutch = { id, name: displayName(id, p.name), side, vs: theirs.length, result: null, at: Date.now() };
+        live.teamStats[slotOf(side, live.history.length)].clutches++;
+        addFeed(`${live.clutch.name} je v clutchi 1v${theirs.length}`, side.toLowerCase());
+        break;
+      }
+    }
+  }
+
+  // 6) Skóre sa zvýšilo -> niekto vyhral kolo
+  if (!isNew && (now.ct > before.ct || now.t > before.t)) {
+    const winner = now.ct > before.ct ? 'CT' : 'T';
+    const loser = winner === 'CT' ? 'T' : 'CT';
+    const loserAlive = Object.values(live.players).some((p) => p.team === loser && p.state.health > 0);
+    let reason = 'Čas vypršal';
+    if (live.bomb === 'exploded' || bomb === 'exploded') reason = 'Bomba vybuchla';
+    else if (live.bomb === 'defused' || bomb === 'defused') reason = 'Bomba zneškodnená';
+    else if (!loserAlive) reason = 'Eliminácia';
+    // Štatistiky tímov za kolo
+    const roundIndex = live.history.length;
+    const ws = slotOf(winner, roundIndex);
+    live.teamStats[ws].rounds++;
+    if (roundIndex === 0 || roundIndex === 12) live.teamStats[ws].pistolWins++;
+    if (live.roundFirstKill === ws) live.teamStats[ws].firstKillWins++;
+    if (live.clutch && !live.clutch.result) {
+      live.clutch.result = live.clutch.side === winner ? 'won' : 'lost';
+      if (live.clutch.result === 'won') live.teamStats[slotOf(live.clutch.side, roundIndex)].clutchesWon++;
+    }
+
+    live.history.push({ winner, reason });
+    live.lastRound = { winner, reason, at: Date.now(), clutch: live.clutch };
+    addFeed(`Kolo pre ${winner} – ${reason} (${now.ct}:${now.t})`, winner.toLowerCase());
+
+    // Polčas po 12. kole: tímy si vymenia strany, tak vymeníme aj mená v overlayi
+    if (live.history.length === 12 && (db.overlay || {}).autoSwap !== false) {
+      swapSides();
+      saveDb();
+      addFeed('Polčas – strany vymenené', 'start');
+    }
+  }
+
+  live.lastUpdate = Date.now();
+
+  // 7) Koniec zápasu -> uložiť výsledok (iba raz!)
+  if (map.phase === 'gameover' && !live.finalized) finalizeMatch();
+
+  return true;
+}
+
+// Porovná starý a nový stav hráčov: komu pribudol kill (vrah)
+// a komu smrť (obeť). Vrahov spárujeme s obeťami z druhého tímu.
+function detectKills(prev, now) {
+  const killers = [];
+  const victims = [];
+  for (const [id, p] of Object.entries(now)) {
+    const old = prev[id];
+    if (!old) continue;
+    for (let i = old.stats.kills; i < p.stats.kills; i++) {
+      const hs = (p.state.round_killhs || 0) > (old.state.round_killhs || 0);
+      killers.push({ id, p, hs });
+    }
+    for (let i = old.stats.deaths; i < p.stats.deaths; i++) victims.push({ id, p });
+  }
+  for (const k of killers) {
+    const slot = slotOf(k.p.team, live.history.length);
+    live.teamStats[slot].kills++;
+    if (k.hs) live.teamStats[slot].hs++;
+    if (!live.roundFirstKill) { live.roundFirstKill = slot; live.teamStats[slot].firstKills++; }
+    const vi = victims.findIndex((v) => v.p.team !== k.p.team);
+    const victim = vi >= 0 ? victims.splice(vi, 1)[0] : null;
+    const weapon = activeWeapon(k.p.weapons);
+    const kName = displayName(k.id, k.p.name);
+    const vName = victim ? displayName(victim.id, victim.p.name) : '?';
+    live.feed.unshift({
+      time: Date.now(),
+      type: 'kill',
+      team: k.p.team,
+      killer: kName,
+      victim: vName,
+      victimTeam: victim ? victim.p.team : null,
+      weapon: weapon ? weapon.name : '',
+      hs: k.hs,
+      text: `${kName} ▸ ${vName}${k.hs ? ' (HS)' : ''}`,
+    });
+  }
+  live.feed = live.feed.slice(0, 40);
+}
+
+function aliveOf(side) {
+  return Object.entries(live.players).filter(([, p]) => p.team === side && p.state.health > 0);
+}
+
+function snapshotEconomy() {
+  const round = live.history.length;
+  if (live.econ.some((e) => e.round === round)) return;
+  const entry = { round };
+  for (const side of ['CT', 'T']) {
+    const team = Object.values(live.players).filter((p) => p.team === side);
+    entry[slotOf(side, round)] = {
+      money: team.reduce((a, p) => a + (p.state.money || 0), 0),
+      equip: team.reduce((a, p) => a + (p.state.equip_value || 0), 0),
+    };
+  }
+  live.econ.push(entry);
+}
+
+function activeWeapon(weapons = []) {
+  return weapons.find((w) => w.state === 'active') || null;
+}
+
+function upsertPlayer(steamid, p) {
+  if (!p.match_stats || !p.team) return; // napr. divák bez tímu
+
+  // Zapamätáme si hráča natrvalo (kvôli prezývkam a tabuľke)
+  if (!db.players[steamid]) {
+    db.players[steamid] = { name: p.name, nick: '' };
+    saveDb();
+  } else if (db.players[steamid].name !== p.name) {
+    db.players[steamid].name = p.name;
+    saveDb();
+  }
+
+  const prev = live.players[steamid];
+  const stats = p.match_stats;
+  live.players[steamid] = {
+    name: p.name,
+    team: p.team, // "CT" alebo "T"
+    slot: p.observer_slot ?? (prev && prev.slot), // kláves 1–0 pre kameramana
+    state: p.state || (prev && prev.state) || {},
+    weapons: p.weapons ? Object.values(p.weapons) : (prev && prev.weapons) || [],
+    // pozícia na mape: "x, y, z" -> [x, y] (pre radar)
+    pos: p.position ? p.position.split(',').slice(0, 2).map(Number) : (prev && prev.pos) || null,
+    stats: {
+      kills: stats.kills || 0,
+      assists: stats.assists || 0,
+      deaths: stats.deaths || 0,
+      mvps: stats.mvps || 0,
+      score: stats.score || 0,
+    },
+  };
+}
+
+function finalizeMatch() {
+  live.finalized = true;
+  const { ct, t, name } = live.map;
+  if (ct + t === 0) return; // prázdny zápas neukladáme
+
+  const winSide = ct > t ? 'CT' : t > ct ? 'T' : null;
+  const players = Object.entries(live.players).map(([steamid, p]) => ({
+    steamid,
+    name: p.name,
+    team: p.team,
+    ...p.stats,
+    result: winSide === null ? 'draw' : p.team === winSide ? 'win' : 'loss',
+  }));
+  if (players.length === 0) return;
+
+  db.matches.push({
+    id: Date.now().toString(36),
+    date: new Date().toISOString(),
+    map: name,
+    ct,
+    t,
+    players,
+    teamStats: live.teamStats,
+  });
+  recordSeriesResult(name, winSide, ct, t);
+  saveDb();
+  addFeed(`🏁 Koniec zápasu ${ct}:${t} – uložené do tabuľky`, 'start');
+  console.log(`[turnaj] Uložený zápas ${name} ${ct}:${t}`);
+}
+
+// =============================================================
+//  Séria (Best of 1/3/5) – výber a bany máp, kto vyhral ktorú mapu
+// =============================================================
+// Poradie krokov veta. A = prvý tím, B = druhý tím.
+const VETO_ORDER = {
+  1: ['ban A', 'ban B', 'ban A', 'ban B', 'ban A', 'ban B'],
+  3: ['ban A', 'ban B', 'pick A', 'pick B', 'ban A', 'ban B'],
+  5: ['ban A', 'ban B', 'pick A', 'pick B', 'pick A', 'pick B'],
+};
+
+function newSeries(b) {
+  return {
+    bestOf: [1, 3, 5].includes(+b.bestOf) ? +b.bestOf : 3,
+    teamA: String(b.teamA || ''), teamB: String(b.teamB || ''),
+    pool: (Array.isArray(b.pool) ? b.pool : []).map((m) => String(m).trim()).filter(Boolean).slice(0, 10),
+    veto: [],   // [{map, action:'ban'|'pick'|'decider', team:'A'|'B'|null}]
+    results: {}, // map -> {winner:'A'|'B', score:'13:9'}
+  };
+}
+
+// Kliknutie na mapu = ďalší krok veta podľa poradia
+function vetoStep(series, map) {
+  if (!series.pool.includes(map) || series.veto.some((v) => v.map === map)) return;
+  const order = VETO_ORDER[series.bestOf];
+  const step = order[series.veto.length];
+  if (!step) return;
+  const [action, team] = step.split(' ');
+  series.veto.push({ map, action, team });
+  // keď ostane jedna mapa, je to "decider"
+  const left = series.pool.filter((m) => !series.veto.some((v) => v.map === m));
+  if (left.length === 1 && series.veto.length === order.length) series.veto.push({ map: left[0], action: 'decider', team: null });
+}
+
+function seriesMaps(series) {
+  return series.veto.filter((v) => v.action !== 'ban').map((v) => v.map);
+}
+
+function seriesScore(series) {
+  const sc = { A: 0, B: 0 };
+  for (const r of Object.values(series.results)) if (r.winner) sc[r.winner]++;
+  return sc;
+}
+
+// Po zápase: ak hraná mapa patrí do série, zapíšeme víťaza
+function recordSeriesResult(mapName, winSide, ct, t) {
+  const s = db.series;
+  if (!s || !winSide) return;
+  const short = mapName.replace(/^de_/, '').toLowerCase();
+  const map = seriesMaps(s).find((m) => m.toLowerCase().replace(/^de_/, '').replace(/\s+/g, '') === short) || null;
+  const o = db.overlay || {};
+  const winnerTeam = winSide === 'CT' ? o.ctTeam : o.tTeam;
+  const winner = winnerTeam === s.teamA ? 'A' : winnerTeam === s.teamB ? 'B' : null;
+  if (map && winner) s.results[map] = { winner, score: winSide === 'CT' ? `${ct}:${t}` : `${t}:${ct}` };
+}
+
+// =============================================================
+//  Tabuľka hráčov – spočítame zo všetkých uložených zápasov
+// =============================================================
+function computeLeaderboard() {
+  const rows = {};
+  for (const m of db.matches) {
+    for (const p of m.players) {
+      const r = (rows[p.steamid] ||= {
+        steamid: p.steamid, name: displayName(p.steamid, p.name),
+        matches: 0, wins: 0, draws: 0, losses: 0,
+        kills: 0, deaths: 0, assists: 0, mvps: 0, points: 0,
+      });
+      r.matches++;
+      if (p.result === 'win') r.wins++;
+      if (p.result === 'draw') r.draws++;
+      if (p.result === 'loss') r.losses++;
+      r.points += CONFIG.points[p.result];
+      r.kills += p.kills; r.deaths += p.deaths;
+      r.assists += p.assists; r.mvps += p.mvps;
+    }
+  }
+  return Object.values(rows)
+    .map((r) => ({ ...r, kd: r.deaths ? +(r.kills / r.deaths).toFixed(2) : r.kills }))
+    .sort((a, b) => b.points - a.points || b.kd - a.kd || b.kills - a.kills);
+}
+
+// =============================================================
+//  Pavúk (single elimination)
+// =============================================================
+function createBracket(names) {
+  // zamiešame mená (Fisher–Yates)
+  const list = [...names];
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  // veľkosť pavúka = najbližšia mocnina 2 (2, 4, 8, 16…)
+  let size = 2;
+  while (size < list.length) size *= 2;
+  const byes = size - list.length; // koľko hráčov dostane voľný postup
+
+  // Prví "byes" hráči hrajú proti BYE, zvyšok proti sebe.
+  // Tak nikdy nebude BYE proti BYE.
+  const first = [];
+  let k = 0;
+  for (let m = 0; m < size / 2; m++) {
+    if (m < byes) first.push({ a: list[k++], b: 'BYE', winner: null });
+    else first.push({ a: list[k++], b: list[k++], winner: null });
+  }
+  // BYE zápasy rozhodíme medzi ostatné, nech nie sú všetky hore
+  for (let i = first.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [first[i], first[j]] = [first[j], first[i]];
+  }
+
+  const rounds = [first];
+  for (let n = size / 4; n >= 1; n /= 2) {
+    rounds.push(Array.from({ length: n }, () => ({ a: null, b: null, winner: null })));
+  }
+  const bracket = { rounds };
+  autoAdvanceByes(bracket);
+  return bracket;
+}
+
+function setWinner(bracket, r, i, winner) {
+  const match = bracket.rounds[r] && bracket.rounds[r][i];
+  if (!match || (winner !== match.a && winner !== match.b) || !winner) return;
+  match.winner = winner;
+  const next = bracket.rounds[r + 1];
+  if (next) {
+    const slot = next[Math.floor(i / 2)];
+    if (i % 2 === 0) slot.a = winner; else slot.b = winner;
+    slot.winner = null; // zmena výsledku resetne ďalší zápas
+  }
+  autoAdvanceByes(bracket);
+}
+
+function autoAdvanceByes(bracket) {
+  bracket.rounds.forEach((round, r) =>
+    round.forEach((m, i) => {
+      if (m.winner) return;
+      if (m.a && m.b === 'BYE') setWinner(bracket, r, i, m.a);
+      else if (m.b && m.a === 'BYE') setWinner(bracket, r, i, m.b);
+    })
+  );
+}
+
+
+// =============================================================
+//  Pomocníci pre jednoduché spustenie (záložka "Návod")
+// =============================================================
+
+// Obsah .cfg súboru pre CS2 – adresa a token sa doplnia samé
+function cfgText(host = '127.0.0.1') {
+  const parts = ['provider', 'map', 'round', 'phase_countdowns', 'bomb',
+    'player_id', 'player_state', 'player_match_stats', 'player_weapons',
+    'allplayers_id', 'allplayers_state', 'allplayers_match_stats', 'allplayers_weapons', 'allplayers_position'];
+  return `"CS2 Kamaratsky Turnaj"
+{
+    "uri"       "http://${host}:${CONFIG.port}/gsi"
+    "timeout"   "5.0"
+    "buffer"    "0.1"
+    "throttle"  "0.1"
+    "heartbeat" "5.0"
+    "auth"
+    {
+        "token" "${CONFIG.token}"
+    }
+    "data"
+    {
+${parts.map((k) => `        "${k}" "1"`).join('\n')}
+    }
+}
+`;
+}
+
+// Nájde priečinok cfg v CS2. Steam si cestu pamätá vo Windows registroch
+// a ďalšie knižnice (iné disky) má v súbore libraryfolders.vdf.
+function findCs2CfgFolder() {
+  return new Promise((resolve) => {
+    if (process.platform !== 'win32') return resolve(null);
+    execFile('reg', ['query', 'HKCU\\Software\\Valve\\Steam', '/v', 'SteamPath'], (err, out) => {
+      const candidates = [];
+      const m = !err && out.match(/SteamPath\s+REG_SZ\s+(.+)/);
+      const steam = m ? m[1].trim() : 'C:/Program Files (x86)/Steam';
+      candidates.push(steam);
+      try {
+        const vdf = fs.readFileSync(path.join(steam, 'steamapps', 'libraryfolders.vdf'), 'utf8');
+        for (const mm of vdf.matchAll(/"path"\s+"([^"]+)"/g)) candidates.push(mm[1].replace(/\\\\/g, '\\'));
+      } catch {}
+      for (const lib of candidates) {
+        const cfg = path.join(lib, 'steamapps', 'common', 'Counter-Strike Global Offensive', 'game', 'csgo', 'cfg');
+        if (fs.existsSync(cfg)) return resolve(cfg);
+      }
+      resolve(null);
+    });
+  });
+}
+
+// Testovací zápas – spustí simulate.js ako samostatný proces
+let simProcess = null;
+function startSimulation() {
+  if (simProcess) return false;
+  simProcess = spawn(process.execPath, [path.join(__dirname, 'simulate.js'), '5'], { stdio: 'ignore' });
+  simProcess.on('exit', () => (simProcess = null));
+  return true;
+}
+
+// Vlastné ikony zbraní: súbory v public/ikony (napr. ak47.png, awp.svg).
+// Zoznam si zapamätáme na 5 s, nech nečítame disk pri každej správe.
+let iconCache = { at: 0, files: [] };
+function iconFiles() {
+  if (Date.now() - iconCache.at > 5000) {
+    let files = [];
+    try { files = fs.readdirSync(path.join(PUBLIC_DIR, 'ikony')).filter((f) => /\.(svg|png|webp)$/i.test(f)); } catch {}
+    iconCache = { at: Date.now(), files };
+  }
+  return iconCache.files;
+}
+
+// Obrázky máp pre radar: public/mapy/de_mirage.png (+ voliteľne de_mirage.json s kalibráciou)
+let mapCache = { at: 0, files: [], calib: {} };
+function radarFiles() {
+  if (Date.now() - mapCache.at > 5000) {
+    let files = [];
+    const calib = {};
+    try {
+      const dir = path.join(PUBLIC_DIR, 'mapy');
+      files = fs.readdirSync(dir).filter((f) => /\.(png|jpg|jpeg|webp|svg)$/i.test(f));
+      for (const f of fs.readdirSync(dir).filter((f) => f.endsWith('.json'))) {
+        try { calib[f.replace('.json', '')] = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch {}
+      }
+    } catch {}
+    mapCache = { at: Date.now(), files, calib };
+  }
+  return mapCache;
+}
+
+function localIps() {
+  const ips = [];
+  for (const nets of Object.values(os.networkInterfaces())) {
+    for (const n of nets || []) if (n.family === 'IPv4' && !n.internal) ips.push(n.address);
+  }
+  return ips;
+}
+
+function openBrowser(url) {
+  const cmd = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]]
+    : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
+  execFile(cmd[0], cmd[1], () => {});
+}
+
+// =============================================================
+//  Posielanie stavu do prehliadača (Server-Sent Events)
+// =============================================================
+const sseClients = new Set();
+let broadcastTimer = null;
+
+function fullState() {
+  return {
+    live,
+    leaderboard: computeLeaderboard(),
+    matches: [...db.matches].reverse(),
+    // obrázky neposielame v každej správe – iba odkaz, prehliadač si ich stiahne raz
+    players: Object.fromEntries(Object.entries(db.players).map(([id, p]) =>
+      [id, { ...p, photo: p.photo ? `/img/player/${id}?v=${p.photo.length}` : '' }])),
+    bracket: db.bracket,
+    overlay: { ...OVERLAY_DEFAULTS, ...(db.overlay || {}), show: { ...OVERLAY_DEFAULTS.show, ...((db.overlay || {}).show || {}) } },
+    teams: (db.teams || []).map((t) => ({ ...t, logo: t.logo ? `/img/team/${t.id}?v=${t.logo.length}` : '' })),
+    icons: iconFiles(),
+    radar: radarFiles(),
+    scene: db.scene || { name: 'none' },
+    series: db.series ? { ...db.series, score: seriesScore(db.series), maps: seriesMaps(db.series),
+      next: (VETO_ORDER[db.series.bestOf] || [])[db.series.veto.length] || null } : null,
+    simulating: !!simProcess,
+  };
+}
+
+// Nechceme posielať 20× za sekundu – zoskupíme zmeny do 250 ms
+function broadcast() {
+  if (broadcastTimer) return;
+  broadcastTimer = setTimeout(() => {
+    broadcastTimer = null;
+    const msg = `data: ${JSON.stringify(fullState())}\n\n`;
+    for (const res of sseClients) res.write(msg);
+  }, 250);
+}
+
+// =============================================================
+//  HTTP server
+// =============================================================
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    req.on('data', (chunk) => {
+      body += chunk;
+      if (body.length > 6e6) reject(new Error('too big'));
+    });
+    req.on('end', () => {
+      try { resolve(body ? JSON.parse(body) : {}); } catch (e) { reject(e); }
+    });
+  });
+}
+
+function sendJson(res, code, obj) {
+  res.writeHead(code, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(obj));
+}
+
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml' };
+
+function serveStatic(req, res) {
+  const url = req.url.split('?')[0];
+  const file = path.normalize(path.join(PUBLIC_DIR, url === '/' ? 'index.html' : url));
+  if (!file.startsWith(PUBLIC_DIR)) return sendJson(res, 403, { error: 'forbidden' });
+  fs.readFile(file, (err, content) => {
+    if (err) return sendJson(res, 404, { error: 'not found' });
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
+    res.end(content);
+  });
+}
+
+// API pre admin akcie z webu
+const api = {
+  'POST /api/nick': (b) => {
+    if (db.players[b.steamid]) db.players[b.steamid].nick = String(b.nick || '').slice(0, 32);
+  },
+  'POST /api/match/delete': (b) => {
+    db.matches = db.matches.filter((m) => m.id !== b.id);
+  },
+  'POST /api/bracket/create': (b) => {
+    const names = (b.participants || []).map((s) => String(s).trim()).filter(Boolean);
+    if (names.length >= 2) db.bracket = createBracket(names);
+  },
+  'POST /api/bracket/winner': (b) => {
+    if (db.bracket) setWinner(db.bracket, b.round, b.index, b.winner);
+  },
+  // Nastavenia overlayu – ukladáme iba známe kľúče (whitelist),
+  // aby nám niekto nepodstrčil do databázy hocičo.
+  'POST /api/overlay': (b) => {
+    const o = { ...OVERLAY_DEFAULTS, ...(db.overlay || {}) };
+    if ('title' in b) o.title = String(b.title || '').slice(0, 60);
+    if ('ctName' in b) o.ctName = String(b.ctName || '').slice(0, 30);
+    if ('tName' in b) o.tName = String(b.tName || '').slice(0, 30);
+    if ('ctTeam' in b) o.ctTeam = b.ctTeam ? String(b.ctTeam) : '';
+    if ('tTeam' in b) o.tTeam = b.tTeam ? String(b.tTeam) : '';
+    if ('opacity' in b) o.opacity = Math.min(1, Math.max(0.4, Number(b.opacity) || 0.92));
+    if ('useTeamColors' in b) o.useTeamColors = !!b.useTeamColors;
+    if ('autoSwap' in b) o.autoSwap = !!b.autoSwap;
+    if ('lang' in b) o.lang = b.lang === 'en' ? 'en' : 'sk';
+    if (b.show && typeof b.show === 'object') {
+      o.show = { ...o.show };
+      for (const k of Object.keys(OVERLAY_DEFAULTS.show)) if (k in b.show) o.show[k] = !!b.show[k];
+    }
+    db.overlay = o;
+  },
+  'POST /api/overlay/swap': () => swapSides(),
+
+  // ---- Tímy ----
+  'POST /api/teams/save': (b) => {
+    db.teams = db.teams || [];
+    const team = {
+      id: b.id || Date.now().toString(36),
+      name: String(b.name || 'Nový tím').slice(0, 30),
+      short: String(b.short || '').slice(0, 4).toUpperCase(),
+      color: /^#[0-9a-f]{6}$/i.test(b.color) ? b.color : '#5b9ef0',
+      // logo je malý obrázok zakódovaný ako text (data URL), max ~300 kB
+      logo: typeof b.logo === 'string' && b.logo.startsWith('data:image/') && b.logo.length < 300000 ? b.logo
+        : typeof b.logo === 'string' && b.logo.startsWith('/img/team/') ? ((db.teams || []).find((t) => t.id === b.id) || {}).logo || '' : '',
+      players: String(b.players || '').slice(0, 300),
+    };
+    const i = db.teams.findIndex((t) => t.id === team.id);
+    if (i >= 0) db.teams[i] = team; else db.teams.push(team);
+  },
+  'POST /api/teams/delete': (b) => {
+    db.teams = (db.teams || []).filter((t) => t.id !== b.id);
+  },
+  // ---- Réžia: čo práve ukazuje overlay cez celú obrazovku ----
+  'POST /api/scene': (b) => {
+    const names = ['none', 'intro', 'break', 'stats', 'bracket', 'leaderboard', 'veto'];
+    db.scene = {
+      name: names.includes(b.name) ? b.name : 'none',
+      // odpočet: o koľko minút sa začína (pre úvod a prestávku)
+      until: b.minutes ? Date.now() + Math.min(180, Math.max(0, +b.minutes)) * 60000 : null,
+      text: String(b.text || '').slice(0, 80),
+    };
+  },
+
+  // ---- Séria ----
+  'POST /api/series/create': (b) => { db.series = newSeries(b); },
+  'POST /api/series/delete': () => { db.series = null; },
+  'POST /api/series/veto': (b) => { if (db.series) vetoStep(db.series, String(b.map)); },
+  'POST /api/series/undo': () => { if (db.series) { db.series.veto.pop(); if ((db.series.veto.at(-1) || {}).action === 'decider') db.series.veto.pop(); } },
+  'POST /api/series/result': (b) => {
+    if (!db.series) return;
+    const map = String(b.map);
+    if (['A', 'B'].includes(b.winner)) db.series.results[map] = { winner: b.winner, score: String(b.score || '') };
+    else delete db.series.results[map];
+  },
+
+  // ---- Fotka hráča (pre ukážku hráča v overlayi) ----
+  'POST /api/player/photo': (b) => {
+    const p = db.players[b.steamid];
+    if (!p) return;
+    p.photo = typeof b.photo === 'string' && b.photo.startsWith('data:image/') && b.photo.length < 200000 ? b.photo : '';
+  },
+
+  // ---- Nahranie vlastných ikon zbraní z webu ----
+  'POST /api/icons/upload': (b) => {
+    const name = String(b.name || '').toLowerCase();
+    const m = String(b.data || '').match(/^data:image\/(png|svg\+xml|webp);base64,(.+)$/);
+    // iba bezpečné mená súborov (žiadne ../ ani lomky) a max 500 kB
+    if (!/^[a-z0-9_]+\.(png|svg|webp)$/.test(name) || !m || m[2].length > 700000) return;
+    const dir = path.join(PUBLIC_DIR, 'ikony');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, name), Buffer.from(m[2], 'base64'));
+    iconCache.at = 0; // nech sa zoznam hneď obnoví
+  },
+  'POST /api/icons/clear': () => {
+    const dir = path.join(PUBLIC_DIR, 'ikony');
+    try { for (const f of fs.readdirSync(dir)) if (/\.(png|svg|webp)$/i.test(f)) fs.unlinkSync(path.join(dir, f)); } catch {}
+    iconCache.at = 0;
+  },
+  'POST /api/maps/upload': (b) => {
+    const name = String(b.name || '').toLowerCase();
+    const m = String(b.data || '').match(/^data:image\/(png|jpeg|webp);base64,(.+)$/);
+    if (!/^[a-z0-9_]+\.(png|jpg|jpeg|webp)$/.test(name) || !m || m[2].length > 4000000) return;
+    const dir = path.join(PUBLIC_DIR, 'mapy');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, name), Buffer.from(m[2], 'base64'));
+    mapCache.at = 0;
+  },
+
+  'POST /api/bracket/delete': () => { db.bracket = null; },
+  'POST /api/reset': (b) => {
+    if (b.confirm === 'RESET') db = { players: db.players, matches: [], bracket: null, overlay: db.overlay, teams: db.teams };
+  },
+};
+
+const server = http.createServer(async (req, res) => {
+  const route = `${req.method} ${req.url.split('?')[0]}`;
+  try {
+    // --- dáta z CS2 ---
+    if (route === 'POST /gsi') {
+      const data = await readBody(req);
+      const ok = handleGSI(data);
+      if (ok) broadcast();
+      res.writeHead(ok ? 200 : 401);
+      return res.end();
+    }
+
+    // --- živý stream pre prehliadač ---
+    if (route === 'GET /events') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        Connection: 'keep-alive',
+      });
+      res.write(`data: ${JSON.stringify(fullState())}\n\n`);
+      sseClients.add(res);
+      req.on('close', () => sseClients.delete(res));
+      return;
+    }
+
+    if (route === 'GET /api/state') return sendJson(res, 200, fullState());
+
+    // --- Návod: stiahnuť .cfg ---
+    if (route === 'GET /api/cfg') {
+      res.writeHead(200, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="gamestate_integration_turnaj.cfg"',
+      });
+      return res.end(cfgText());
+    }
+
+    // --- Návod: nainštalovať .cfg priamo do CS2 ---
+    if (route === 'POST /api/install-cfg') {
+      const folder = await findCs2CfgFolder();
+      if (!folder) return sendJson(res, 200, { ok: false });
+      const file = path.join(folder, 'gamestate_integration_turnaj.cfg');
+      fs.writeFileSync(file, cfgText());
+      return sendJson(res, 200, { ok: true, file });
+    }
+
+    if (route === 'POST /api/simulate') {
+      const started = startSimulation();
+      broadcast();
+      return sendJson(res, 200, { ok: started });
+    }
+
+    // --- obrázky (logá tímov, fotky hráčov) uložené ako data URL ---
+    const img = req.method === 'GET' && req.url.match(/^\/img\/(team|player)\/([^/?]+)/);
+    if (img) {
+      const id = decodeURIComponent(img[2]);
+      const src = img[1] === 'team' ? ((db.teams || []).find((t) => t.id === id) || {}).logo : (db.players[id] || {}).photo;
+      const m = src && src.match(/^data:(image\/[\w+.-]+);base64,(.+)$/);
+      if (!m) return sendJson(res, 404, { error: 'not found' });
+      res.writeHead(200, { 'Content-Type': m[1], 'Cache-Control': 'max-age=86400' });
+      return res.end(Buffer.from(m[2], 'base64'));
+    }
+
+    if (route === 'GET /api/info') return sendJson(res, 200, { ips: localIps(), port: CONFIG.port, platform: process.platform });
+
+    if (api[route]) {
+      api[route](await readBody(req));
+      saveDb();
+      broadcast();
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (req.method === 'GET') return serveStatic(req, res);
+    sendJson(res, 404, { error: 'not found' });
+  } catch (e) {
+    sendJson(res, 400, { error: e.message });
+  }
+});
+
+server.listen(CONFIG.port, () => {
+  const url = `http://localhost:${CONFIG.port}`;
+  console.log('');
+  console.log('  ==============================================');
+  console.log('   CS2 TURNAJ BEZI!  Toto okno NEZATVARAJ.');
+  console.log(`   Web: ${url}`);
+  console.log('  ==============================================');
+  console.log('');
+  if (process.argv.includes('--open')) openBrowser(url);
+});
+
+server.on('error', (e) => {
+  if (e.code === 'EADDRINUSE') {
+    console.log(`\n  Port ${CONFIG.port} je obsadeny – program uz asi bezi v inom okne.`);
+    if (process.argv.includes('--open')) openBrowser(`http://localhost:${CONFIG.port}`);
+  } else console.log(e);
+});

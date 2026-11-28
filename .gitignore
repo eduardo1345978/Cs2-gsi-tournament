@@ -1,0 +1,13 @@
+# Tvoje dáta (zápasy, tímy, logá) – nepatria do repa / Your tournament data
+data/
+
+# Ikony zbraní a obrázky máp si nahráva každý sám (často sú to obrázky od Valve)
+# Weapon icons and map images are added by each user (often Valve assets)
+public/ikony/*
+!public/ikony/README.txt
+public/mapy/*
+!public/mapy/README.txt
+
+node_modules/
+.DS_Store
+Thumbs.db
