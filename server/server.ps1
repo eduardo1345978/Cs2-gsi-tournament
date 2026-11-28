@@ -114,9 +114,20 @@ if ($upnp) {
   Say 'Ak sa kamarati z domu nevedia pripojit, treba v routeri zapnut UPnP' Yellow
   Say "alebo presmerovat porty 27015 a 27020 na $local (napis Simonovi)." Yellow
 }
-Say "`nZapas spustis v CS2 konzole:  rcon_password TVOJE_ADMIN_HESLO  a potom  rcon mp_warmup_end" Cyan
+Say "`nServer vypnes napisanim  quit  do tohto okna - potom sa zavru aj porty na routeri." Cyan
+Say "Zapas spustis v CS2 konzole:  rcon_password TVOJE_ADMIN_HESLO  a potom  rcon mp_warmup_end" Cyan
 Say "Windows sa mozno opyta na firewall - klikni Povolit.`n" Cyan
 
 # ---------- 7) Start servera ----------
-& "$here\cs2\game\bin\win64\cs2.exe" -dedicated -console -usercon -port 27015 +game_type 0 +game_mode 1 `
-  +sv_setsteamaccount $token +tv_enable 1 +map $map +exec turnaj.cfg
+try {
+  & "$here\cs2\game\bin\win64\cs2.exe" -dedicated -console -usercon -port 27015 +game_type 0 +game_mode 1 `
+    +sv_setsteamaccount $token +tv_enable 1 +map $map +exec turnaj.cfg
+} finally {
+  # ---------- 8) Po vypnuti: zavriet porty na routeri ----------
+  if ($upnp) {
+    try {
+      foreach ($m in @(@(27015, 'UDP'), @(27015, 'TCP'), @(27020, 'UDP'))) { try { $maps.Remove($m[0], $m[1]) } catch {} }
+      Say "`nPorty na routeri su zavrete." Green
+    } catch {}
+  }
+}

@@ -208,6 +208,34 @@ async function test(name, fn) {
       assert.strictEqual(s.matches.length, 1, `uložené ${s.matches.length}×`);
     });
 
+    // ---------- heslo pre ovládanie z iného zariadenia ----------
+    const lan = Object.values(os.networkInterfaces()).flat().find((n) => n && n.family === 'IPv4' && !n.internal);
+    if (lan) {
+      const REMOTE = `http://${lan.address}:${PORT}`;
+      const rpost = (p, b, pw) => fetch(REMOTE + p, { method: 'POST', body: JSON.stringify(b), headers: pw ? { 'X-Admin-Password': pw } : {} });
+
+      await test('Iné zariadenie bez hesla nemôže nič meniť', async () => {
+        assert.strictEqual((await rpost('/api/teams/save', { name: 'Hacker' })).status, 401);
+        assert.ok(!(await state()).teams.some((t) => t.name === 'Hacker'));
+      });
+      await test('Iné zariadenie môže čítať stav (overlay) a posielať GSI', async () => {
+        assert.strictEqual((await fetch(REMOTE + '/api/state')).status, 200);
+        assert.strictEqual((await fetch(REMOTE + '/gsi', { method: 'POST', body: JSON.stringify(payload()) })).status, 200);
+      });
+      await test('Iné zariadenie si nemôže nastaviť vlastné heslo', async () => {
+        assert.strictEqual((await rpost('/api/admin/password', { password: 'zlo' })).status, 403);
+      });
+      await test('Po nastavení hesla na tomto PC funguje iba správne heslo', async () => {
+        await post('/api/admin/password', { password: 'tajne123' });
+        assert.strictEqual((await rpost('/api/teams/save', { name: 'Zle' }, 'zle-heslo')).status, 401);
+        assert.strictEqual((await rpost('/api/teams/save', { name: 'Dobre' }, 'tajne123')).status, 200);
+      });
+      await test('Hash hesla sa neposiela do prehliadača', async () => {
+        const txt = await (await fetch(URL + '/api/state')).text();
+        assert.ok(!txt.includes('salt') && !txt.includes('tajne123'));
+      });
+    } else results.push(['--  ', 'Testy hesla preskočené (počítač nemá sieťovú adresu)']);
+
     await test('Meno s HTML znakmi sa uloží presne (o bezpečné zobrazenie sa stará web)', async () => {
       const s = await state();
       assert.strictEqual(s.players[CT_IDS[4]].name, '<b>Tomáš&"');

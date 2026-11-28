@@ -259,6 +259,19 @@
       </div>
     </div>
 
+    <div class="card" id="adminCard">
+      <h3>Ovládanie z iného zariadenia</h3>
+      <p class="muted" style="margin-top:0">Na tomto počítači môžeš všetko bez hesla. Ak chceš turnaj ovládať napríklad z mobilu
+        alebo iného PC v tej istej sieti, nastav heslo. Bez hesla sa z iných zariadení dá iba pozerať.</p>
+      <div class="row" id="adminLocal">
+        <input type="password" id="adminNew" placeholder="Nové admin heslo" autocomplete="new-password">
+        <button class="btn" onclick="setAdminPassword()">Nastaviť heslo</button>
+        <button class="btn gray" onclick="if (confirm('Zrušiť heslo? Z iných zariadení sa potom nebude dať nič meniť.')) setAdminPassword(true)">Zrušiť heslo</button>
+        <span class="muted" id="adminStatus"></span>
+      </div>
+      <p class="muted" id="adminRemote" style="display:none">Ovládaš turnaj z iného zariadenia. Pri prvej zmene sa ťa stránka opýta na admin heslo.</p>
+    </div>
+
     <div class="card">
       <h3>Niečo nefunguje?</h3>
       <ul class="howto">
@@ -456,8 +469,22 @@ const $ = (id) => document.getElementById(id);
 // Escape – aby meno hráča ako "<script>" nerozbilo stránku
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
+// Heslo pre ovládanie z iného zariadenia – pamätá si ho iba táto karta prehliadača
+let adminPw = (() => { try { return sessionStorage.getItem('adminPw') || ''; } catch { return ''; } })();
+
 async function post(url, body = {}) {
-  await fetch(url, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+  const send = () => fetch(url, { method: 'POST', body: JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', 'X-Admin-Password': adminPw } });
+  let res = await send();
+  if (res.status === 401) {
+    const pw = prompt('Ovládaš turnaj z iného zariadenia. Zadaj admin heslo:');
+    if (!pw) return res;
+    adminPw = pw;
+    try { sessionStorage.setItem('adminPw', pw); } catch {}
+    res = await send();
+    if (res.status === 401) { adminPw = ''; alert('Nesprávne heslo.'); }
+  }
+  return res;
 }
 
 // ---------- Prepínanie záložiek ----------
@@ -874,6 +901,23 @@ function loadPhoto(input) {
   };
   img.src = URL.createObjectURL(file);
 }
+
+// ---------- Admin heslo ----------
+async function refreshAdmin() {
+  const a = await (await fetch('/api/admin')).json();
+  $('adminLocal').style.display = a.local ? '' : 'none';
+  $('adminRemote').style.display = a.local ? 'none' : '';
+  $('adminStatus').textContent = a.hasPassword ? 'Heslo je nastavené' : 'Heslo nie je nastavené';
+}
+async function setAdminPassword(clear) {
+  const password = clear ? '' : $('adminNew').value;
+  if (!clear && password.length < 4) { toast('Heslo musí mať aspoň 4 znaky'); return; }
+  const res = await fetch('/api/admin/password', { method: 'POST', body: JSON.stringify({ password }) });
+  $('adminNew').value = '';
+  toast(res.ok ? (clear ? 'Heslo je zrušené' : 'Heslo je nastavené') : 'Heslo sa dá nastaviť iba na počítači s programom');
+  refreshAdmin();
+}
+refreshAdmin();
 
 // ---------- Návod ----------
 async function installCfg() {

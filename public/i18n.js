@@ -55,6 +55,14 @@ const I18N_EN = {
   'hráš namiesto pozerania. Overlay potrebuje diváka.': "you're playing instead of spectating. The overlay needs a spectator.",
   'Vymazať všetky zápasy a pavúka': 'Delete all matches and the bracket',
 
+  'Ovládanie z iného zariadenia': 'Control from another device', 'Nové admin heslo': 'New admin password', 'Nastaviť heslo': 'Set password',
+  'Zrušiť heslo': 'Remove password', 'Heslo je nastavené': 'Password is set', 'Heslo nie je nastavené': 'No password set', 'Heslo je zrušené': 'Password removed',
+  'Na tomto počítači môžeš všetko bez hesla. Ak chceš turnaj ovládať napríklad z mobilu alebo iného PC v tej istej sieti, nastav heslo. Bez hesla sa z iných zariadení dá iba pozerať.':
+    'On this computer you can do everything without a password. To control the tournament from a phone or another PC on the same network, set a password. Without it, other devices can only watch.',
+  'Ovládaš turnaj z iného zariadenia. Pri prvej zmene sa ťa stránka opýta na admin heslo.': "You're controlling the tournament from another device. The page asks for the admin password on the first change.",
+  'Ovládaš turnaj z iného zariadenia. Zadaj admin heslo:': "You're on another device. Enter the admin password:", 'Nesprávne heslo.': 'Wrong password.',
+  'Heslo musí mať aspoň 4 znaky': 'The password needs at least 4 characters', 'Heslo sa dá nastaviť iba na počítači s programom': 'The password can only be set on the computer running the program',
+  'Zrušiť heslo? Z iných zariadení sa potom nebude dať nič meniť.': 'Remove the password? Other devices will no longer be able to change anything.',
   // --- živo / tabuľka / zápasy ---
   'Čakám na dáta z CS2…': 'Waiting for data from CS2…', 'Udalosti': 'Events', 'Žiadni hráči': 'No players',
   'Hráč': 'Player', 'Killy': 'Kills', 'Smrti': 'Deaths', 'Asist.': 'Ast.', 'Body': 'Points', 'V': 'W', 'R': 'D', 'P': 'L',

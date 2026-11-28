@@ -25,6 +25,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { execFile, spawn } = require('child_process');
+const crypto = require('crypto');
 
 // ---- Nastavenia -------------------------------------------------
 const CONFIG = {
@@ -694,6 +695,36 @@ function broadcast() {
 }
 
 // =============================================================
+//  Admin heslo pre ovládanie z iného zariadenia
+// =============================================================
+//  Z tohto počítača (localhost) môžeš všetko bez hesla.
+//  Z iného zariadenia v sieti treba heslo – inak by ktokoľvek
+//  na tej istej Wi-Fi mohol mazať zápasy.
+//
+//  Heslo neukladáme ako text, ale ako "hash": scrypt z hesla + náhodnej soli.
+//  Z hashu sa heslo nedá spätne zistiť; pri prihlásení len porovnáme hashe.
+
+function isLocal(req) {
+  const a = req.socket.remoteAddress || '';
+  return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
+}
+
+function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
+  return { salt, hash: crypto.scryptSync(String(password), salt, 32).toString('hex') };
+}
+
+function checkPassword(password) {
+  if (!db.admin || !password) return false;
+  const { hash } = hashPassword(password, db.admin.salt);
+  // timingSafeEqual porovnáva vždy rovnako dlho – útočník podľa času nezistí, koľko znakov trafil
+  return crypto.timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(db.admin.hash, 'hex'));
+}
+
+function isAdmin(req) {
+  return isLocal(req) || checkPassword(req.headers['x-admin-password']);
+}
+
+// =============================================================
 //  HTTP server
 // =============================================================
 function readBody(req) {
@@ -873,6 +904,22 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (route === 'GET /api/state') return sendJson(res, 200, fullState());
+
+    // --- admin: kto smie meniť veci ---
+    if (route === 'GET /api/admin') {
+      return sendJson(res, 200, { local: isLocal(req), hasPassword: !!db.admin, ok: isAdmin(req) });
+    }
+    if (route === 'POST /api/admin/password') {
+      if (!isLocal(req)) return sendJson(res, 403, { error: 'Heslo sa dá nastaviť iba na počítači, kde beží program.' });
+      const b = await readBody(req);
+      db.admin = b.password ? hashPassword(String(b.password).slice(0, 100)) : null; // prázdne = zrušiť heslo
+      saveDb();
+      return sendJson(res, 200, { ok: true });
+    }
+    // všetky ostatné zmeny cez /api/ iba pre admina
+    if (req.method === 'POST' && route.startsWith('POST /api/') && !isAdmin(req)) {
+      return sendJson(res, 401, { error: 'admin password required' });
+    }
 
     // --- Návod: stiahnuť .cfg ---
     if (route === 'GET /api/cfg') {
