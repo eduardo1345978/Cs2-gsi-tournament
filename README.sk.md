@@ -148,7 +148,7 @@ Ak chceš, aby web s tabuľkou videli aj ostatní z domu, potrebuješ tunel, nap
 
 ## Vlastný server
 
-V priečinku `server` sú skripty na inštaláciu a spustenie CS2 servera s turnajovými pravidlami a GOTV. Návod: `server/NAVOD_SERVER.txt`.
+V priečinku `server` sú `SERVER.bat`, ktorý server stiahne, nastaví a spustí s turnajovými pravidlami a GOTV. Návod: `server/NAVOD_SERVER.txt`.
 
 ## 7. Funkcie ako na profi turnajoch
 

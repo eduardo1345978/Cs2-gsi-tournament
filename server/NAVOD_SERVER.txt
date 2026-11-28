@@ -8,52 +8,19 @@ Na ktorom PC?
   naraz a musi to byt silny pocitac.
 
 -----------------------------------------------------
- KROK 1 – Instalacia (raz)
+ VSETKO ROBI SERVER.bat
 -----------------------------------------------------
-  Dvakrat klikni:  1_NAINSTALOVAT_SERVER.bat
-  Stiahne server (asi 60 GB, 10-30 minut).
+  Dvakrat klikni SERVER.bat. Sam:
+   - stiahne server (prvy raz asi 60 GB) a pri dalsom spusteni ho aktualizuje
+   - otvori stranku na token od Steamu (App ID 730) a ulozi ho do token.txt
+     (ucet nesmie byt obmedzeny a musi mat overene telefonne cislo)
+   - opyta sa na hesla a ulozi ich do hesla.txt (zmazanim ich zmenis)
+   - skusi nastavit router cez UPnP (porty 27015 a 27020)
+   - zisti IP a vytvori POSLI_KAMARATOM.txt s prikazom na pripojenie
 
------------------------------------------------------
- KROK 2 – Token od Steamu (raz)
------------------------------------------------------
-  1. Otvor  https://steamcommunity.com/dev/managegameservers
-  2. App ID napis  730 , popis napr. "turnaj", klikni Create.
-  3. Skopiruj Login Token a uloz ho do suboru  token.txt
-     (v tomto priecinku, iba token, nic ine).
-  Pozor: ucet nesmie byt obmedzeny (limited) a musi mat
-  overene telefonne cislo.
-
------------------------------------------------------
- KROK 3 – Heslo
------------------------------------------------------
-  Otvor turnaj.cfg v Poznamkovom bloku a zmen:
-    sv_password "HESLO"        -> heslo pre hracov
-    rcon_password "ADMINHESLO" -> heslo pre teba (admin)
-
------------------------------------------------------
- KROK 4 – Aby sa dali pripojit kamarati z domu
------------------------------------------------------
-  (Ak hrate vsetci v jednej sieti / LAN, toto preskoc.)
-  1. V routeri nastav presmerovanie portov (port forwarding)
-     na IP adresu tohto PC:
-        27015  UDP aj TCP   (hra)
-        27020  UDP          (GOTV pre kameramana)
-  2. Windows sa pri prvom spusteni opyta na firewall -> Povolit.
-  3. Svoju verejnu IP zistis napr. na google: "moja ip".
-
------------------------------------------------------
- KROK 5 – Spustenie
------------------------------------------------------
-  Dvakrat klikni:  2_SPUSTIT_SERVER.bat  a napis mapu.
-
-  Hraci v CS2 otvoria konzolu (~) a napisu:
-     password HESLO
-     connect VEREJNA_IP:27015
-  (v LAN namiesto verejnej IP lokalna, napr. 192.168.1.20)
-
-  Kameraman (bez hrania, so suborom pre overlay):
-     connect VEREJNA_IP:27020      <- GOTV
-  alebo sa pripoji ako hrac a vyberie tim Spectator.
+  Ak sa router nepodari nastavit automaticky a kamarati hraju z domu:
+  v routeri zapni UPnP, alebo presmeruj porty 27015 (UDP a TCP)
+  a 27020 (UDP) na lokalnu IP tohto PC (vypise ju SERVER.bat).
 
 -----------------------------------------------------
  ADMIN PRIKAZY (v konzole CS2)
@@ -69,5 +36,4 @@ Na ktorom PC?
 -----------------------------------------------------
  AKTUALIZACIA
 -----------------------------------------------------
-  Ked vyjde update CS2, spusti znova 1_NAINSTALOVAT_SERVER.bat
-  (inak sa hraci nepripoja – "server je zastarany").
+  SERVER.bat pri kazdom spusteni server sam aktualizuje.

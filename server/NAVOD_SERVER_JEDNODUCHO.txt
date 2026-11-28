@@ -1,40 +1,23 @@
 SERVER - JEDNODUCHY NAVOD
 =========================
 
-RAZ NA ZACIATKU:
+1. Dvakrat klikni:  SERVER.bat
 
-1. Dvakrat klikni: 1_NAINSTALOVAT_SERVER.bat
-   Pockaj, kym napise HOTOVO (aj pol hodiny).
+2. Prvy raz:
+   - pockaj, kym sa stiahne (aj pol hodiny)
+   - otvori sa stranka Steamu: napis 730, klikni Create,
+     skopiruj dlhy kod a vloz ho do cierneho okna
+   - vymysli heslo pre hracov a heslo pre seba
 
-2. Chod na:  steamcommunity.com/dev/managegameservers
-   Do policka App ID napis: 730
-   Klikni Create.
-   Skopiruj dlhy kod (Login Token).
+3. Napis mapu (alebo len Enter).
 
-3. V tomto priecinku vytvor subor  token.txt
-   a vloz donho ten kod. Uloz.
+4. Prikaz na pripojenie sa sam skopiruje.
+   Posli ho kamaratom (Ctrl+V do chatu).
 
-4. Otvor turnaj.cfg a prepis slovo HESLO na svoje heslo. Uloz.
+5. Cierne okno NEZATVARAJ.
 
-5. Simon ti nastavi router (porty 27015 a 27020).
-
-
-KAZDY TURNAJ:
-
-1. Dvakrat klikni: 2_SPUSTIT_SERVER.bat
-2. Napis mapu (alebo len Enter).
-3. Cierne okno NEZATVARAJ.
-4. Napis kamaratom svoju IP a heslo.
-
-Kamarati v CS2 stlacia ~ a napisu:
-   password TVOJEHESLO
-   connect TVOJAIP:27015
-
-Zapas spustis v CS2 konzole:
-   rcon_password ADMINHESLO
+Zapas spustis v CS2 (stlac ~):
+   rcon_password TVOJE_ADMIN_HESLO
    rcon mp_warmup_end
 
-
-NEJDE TO?
-- "zastaraly server" = spusti znova 1_NAINSTALOVAT_SERVER.bat
-- Nikto sa nepripoji = router (napis Simonovi)
+Nikto sa nepripoji z domu? Napis Simonovi (router).

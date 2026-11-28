@@ -42,7 +42,7 @@ CS2 sends only **state**, never events. The server compares the previous and the
 
 ## Dedicated server
 
-The `server` folder has Windows scripts to install a CS2 dedicated server with SteamCMD (`1_NAINSTALOVAT_SERVER.bat`), start it with tournament rules and GOTV (`2_SPUSTIT_SERVER.bat`, `turnaj.cfg`). See `server/NAVOD_SERVER.txt`. You need a Game Server Login Token (app ID 730) in `server/token.txt`.
+The `server` folder has Windows scripts to install a CS2 dedicated server with SteamCMD (`SERVER.bat`: installs and updates the server, asks for the token and passwords once, tries UPnP port forwarding and starts it with tournament rules and GOTV (`turnaj.cfg`). See `server/NAVOD_SERVER.txt`. You need a Game Server Login Token (app ID 730) in `server/token.txt`.
 
 ## Weapon icons and map images
 
