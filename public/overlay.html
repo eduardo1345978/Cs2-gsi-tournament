@@ -28,7 +28,10 @@
     --cut:14px;
   }
   * { box-sizing:border-box; margin:0; }
-  html, body { width:1920px; height:1080px; overflow:hidden; background:transparent; font-family:var(--font); color:var(--text); }
+  /* Overlay je navrhnutý pre 1920×1080. Pri 4K (3840×2160) ho skript nižšie zväčší cez zoom –
+     prehliadač text a tvary prekreslí ostro (nie je to rozmazané zväčšenie obrázka). */
+  html { overflow:hidden; background:transparent; }
+  body { width:1920px; height:1080px; overflow:hidden; background:transparent; font-family:var(--font); color:var(--text); }
   body.bg { background:#3b3a36 url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><path d="M0 40L40 0" stroke="%23444239" stroke-width="2"/></svg>'); }
   svg.ic { width:1em; height:1em; vertical-align:-0.12em; fill:currentColor; }
   .num { font-variant-numeric:tabular-nums; }
@@ -627,6 +630,12 @@ const cards = {};        // steamid -> DOM karta (vytvorí sa raz)
 
 // ?demo = ukážkový zápas na náhľad (záložka Vzhľad), aj keď nič nebeží
 const DEMO = location.search.includes('demo');
+// Automatická veľkosť: 1080p = 1×, 1440p = 1.33×, 4K = 2×. Vždy ostré, lebo sa prekresľuje.
+function fitScreen() {
+  const z = Math.min(innerWidth / 1920, innerHeight / 1080) || 1;
+  document.body.style.zoom = z;
+}
+addEventListener('resize', fitScreen); fitScreen();
 let overlayLang = null;
 new EventSource('/events' + (DEMO || location.search.includes('preview') ? '' : '?overlay=1')).onmessage = (e) => {
   state = JSON.parse(e.data);

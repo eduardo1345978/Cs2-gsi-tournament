@@ -84,7 +84,7 @@ Ručne:
 1. V OBS pridaj **Game Capture** (CS2).
 2. Nad neho pridaj **Browser source**:
    - URL: `http://localhost:3000/overlay.html`
-   - šírka **1920**, výška **1080**
+   - šírka **1920**, výška **1080** (pre 4K: **3840 × 2160**, overlay sa sám zväčší a zostane ostrý)
 3. Na webe v záložke **Vysielanie** nastav názov turnaja a mená tímov.
 4. Po 12. kole server vymení názvy tímov sám (polčas). Ak treba, je tam aj tlačidlo **⇄ Vymeniť strany**.
 

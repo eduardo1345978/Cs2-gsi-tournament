@@ -29,7 +29,7 @@ Made for friendly LAN/online cups: live scoreboard, automatic standings, bracket
 Only **one PC** needs the GSI config: the one **spectating** the match (as spectator or via GOTV) – only spectators receive data about all players (`allplayers`). Players don't install anything.
 
 ### OBS
-Add a **Browser source**: `http://localhost:3000/overlay.html`, width **1920**, height **1080**, above your Game Capture.
+Add a **Browser source**: `http://localhost:3000/overlay.html`, width **1920**, height **1080** (or **3840 × 2160** for 4K – the overlay scales itself and stays sharp), above your Game Capture.
 
 ## How it works
 

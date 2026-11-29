@@ -38,7 +38,7 @@
   - CS2 sa prepojí samo (ak bolo zapnuté, reštartuj ho)
   - zapni CS2 a choď do zápasu ako DIVÁK
   - klikni "Kopírovať adresu pre OBS" a vlož ju do OBS
-    (Zdroje → + → Prehliadač → URL, šírka 1920, výška 1080)
+    (Zdroje → + → Prehliadač → URL, šírka 1920, výška 1080 – pre 4K daj 3840 a 2160, overlay sa sám zväčší)
 
   Všetky 4 zelené = hotovo.
   Nabudúce stačí ikona "CS2 Turnaj" na ploche.
