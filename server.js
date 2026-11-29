@@ -716,6 +716,25 @@ function findCs2CfgFolder() {
   });
 }
 
+// Pri štarte programu: ak nájdeme CS2, vložíme (alebo aktualizujeme) .cfg sami.
+// Používateľ tak nemusí nič klikať. Výsledok ukážeme na webe.
+let cfgStatus = { checked: false, installed: false, file: '' };
+async function autoInstallCfg() {
+  const folder = await findCs2CfgFolder();
+  cfgStatus.checked = true;
+  if (!folder) return;
+  const file = path.join(folder, 'gamestate_integration_turnaj.cfg');
+  try {
+    const old = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+    if (old !== cfgText()) fs.writeFileSync(file, cfgText());
+    cfgStatus = { checked: true, installed: true, file, changed: old !== cfgText() };
+    console.log(`  CS2 prepojene automaticky: ${file}`);
+  } catch (e) {
+    console.log(`  CS2 sa nepodarilo prepojit: ${e.message}`);
+  }
+  broadcast();
+}
+
 // Testovací zápas – spustí simulate.js ako samostatný proces
 let simProcess = null;
 function startSimulation() {
@@ -784,6 +803,7 @@ function openBrowser(url) {
 //  Posielanie stavu do prehliadača (Server-Sent Events)
 // =============================================================
 const sseClients = new Set();
+let overlayClients = 0;
 let broadcastTimer = null;
 
 function fullState() {
@@ -807,6 +827,8 @@ function fullState() {
     series: db.series ? { ...db.series, score: seriesScore(db.series), maps: seriesMaps(db.series),
       next: (VETO_ORDER[db.series.bestOf] || [])[db.series.veto.length] || null } : null,
     simulating: !!simProcess,
+    cfg: cfgStatus,
+    overlays: overlayClients,
   };
 }
 
@@ -1033,7 +1055,10 @@ const server = http.createServer(async (req, res) => {
       });
       res.write(`data: ${JSON.stringify(fullState())}\n\n`);
       sseClients.add(res);
-      req.on('close', () => sseClients.delete(res));
+      // overlay v OBS sa ohlási cez ?overlay=1 – vďaka tomu web vie, že OBS je pripravené
+      const isOverlay = req.url.includes('overlay=1');
+      if (isOverlay) { overlayClients++; broadcast(); }
+      req.on('close', () => { sseClients.delete(res); if (isOverlay) { overlayClients--; broadcast(); } });
       return;
     }
 
@@ -1070,6 +1095,8 @@ const server = http.createServer(async (req, res) => {
       if (!folder) return sendJson(res, 200, { ok: false });
       const file = path.join(folder, 'gamestate_integration_turnaj.cfg');
       fs.writeFileSync(file, cfgText());
+      cfgStatus = { checked: true, installed: true, file };
+      broadcast();
       return sendJson(res, 200, { ok: true, file });
     }
 
@@ -1121,6 +1148,7 @@ server.listen(CONFIG.port, () => {
   console.log('  ==============================================');
   console.log('');
   if (process.argv.includes('--open')) openBrowser(url);
+  autoInstallCfg();
 });
 
 server.on('error', (e) => {

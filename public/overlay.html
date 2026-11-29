@@ -569,7 +569,7 @@ const cards = {};        // steamid -> DOM karta (vytvorí sa raz)
 // ?demo = ukážkový zápas na náhľad (záložka Vzhľad), aj keď nič nebeží
 const DEMO = location.search.includes('demo');
 let overlayLang = null;
-new EventSource('/events').onmessage = (e) => {
+new EventSource('/events' + (DEMO || location.search.includes('preview') ? '' : '?overlay=1')).onmessage = (e) => {
   state = JSON.parse(e.data);
   // jazyk overlayu: pri prvej správe ho zapneme, pri zmene stránku načítame znova
   const lang = state.overlay.lang || 'sk';

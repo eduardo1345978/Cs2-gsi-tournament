@@ -1,31 +1,20 @@
 NAVOD PRE ADAMA
 ===============
 
-1. Stiahni Node.js z nodejs.org (zelene tlacidlo LTS) a nainstaluj. Stale klikaj Dalej.
+1. Na GitHube: zelene tlacidlo "Code" -> "Download ZIP".
+2. ZIP rozbal (pravym na neho -> Extrahovat vsetko).
+3. Dvakrat klikni na START.bat
+   - ak vyskoci modre okno: "Dalsie informacie" -> "Spustit aj tak"
+   - ak sa Windows opyta na instalaciu: klikni Ano
+4. Otvori sa stranka so 4 SVETLAMI. Cierne okno NEZATVARAJ.
 
-2. Na GitHube klikni zelene tlacidlo "Code" -> "Download ZIP".
+Teraz rob iba to, co pise pri CERVENOM svetle:
+   - zapni CS2 a chod do zapasu ako DIVAK
+   - klikni "Kopirovat adresu pre OBS" a vloz ju do OBS
+     (Zdroje -> + -> Prehliadac -> URL -> sirka 1920, vyska 1080)
 
-3. ZIP rozbal (pravym na neho -> Extrahovat vsetko).
+Vsetky 4 svetla ZELENE = hotovo.
 
-4. V rozbalenom priecinku dvakrat klikni na START.bat.
-   Ak vyskoci modre okno, klikni "Dalsie informacie" -> "Spustit aj tak".
+Nabuduce: staci ikona "CS2 Turnaj" na ploche.
 
-5. Otvori sa stranka. Cierne okno NEZATVARAJ.
-
-6. Na stranke klikni "Nainstalovat do CS2".
-
-7. Zapni CS2 (ak bolo zapnute, vypni a zapni).
-
-8. Chod do zapasu ako DIVAK (nehraj).
-
-9. Na stranke musi svietit ZELENA kontrolka. Hotovo.
-
-STREAM V OBS:
-- Zdroje -> + -> Zachytavanie hry -> CS2
-- Zdroje -> + -> Prehliadac
-- URL: http://localhost:3000/overlay.html
-- Sirka 1920, Vyska 1080 -> OK
-
-NEJDE TO?
-- Kontrolka cervena = restartuj CS2 a bud v zapase ako divak.
-- Napis Simonovi.
+NEJDE TO? Fotka obrazovky -> Simonovi.

@@ -30,6 +30,7 @@
   nav button.active::after { content:''; position:absolute; left:12px; right:12px; bottom:0; height:3px; background:var(--sand); }
   .langbtn { margin-left:auto; background:none; border:1px solid var(--line); color:var(--text); font:600 13px var(--head); padding:5px 10px; border-radius:4px; cursor:pointer; }
   .langbtn:hover { border-color:var(--sand); }
+  #langBtn { margin-left:8px; }
   #status { font-size:14px; color:var(--loss); white-space:nowrap; }
   #status.on { color:var(--win); }
 
@@ -168,13 +169,29 @@
   .resrow .mn { width:140px; font:700 17px var(--head); }
   .photo { width:42px; height:42px; border-radius:4px; background:var(--panel2); display:inline-grid; place-items:center; overflow:hidden; cursor:pointer; color:var(--dim); font-size:20px; vertical-align:middle; }
   .photo img { width:100%; height:100%; object-fit:cover; }
+  /* ---- jednoduchý režim ---- */
+  body.simple nav button:not([data-tab="home"]) { display:none; }
+  .hello { font-size:24px; margin:0 0 18px; }
+  .lights { display:grid; grid-template-columns:repeat(auto-fill, minmax(250px, 1fr)); gap:12px; margin-bottom:18px; }
+  .light { display:flex; gap:14px; align-items:center; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:16px 18px; }
+  .light b { display:block; font:700 18px var(--head); }
+  .light .hint { color:var(--dim); font-size:14px; line-height:1.35; display:block; }
+  .light .bulb { width:26px; height:26px; border-radius:50%; flex:none; background:#5a2a2a; box-shadow:0 0 0 4px rgba(239,95,95,.15); transition:background .3s, box-shadow .3s; }
+  .light.ok .bulb { background:var(--win); box-shadow:0 0 0 4px rgba(111,208,140,.2), 0 0 18px rgba(111,208,140,.5); }
+  .light.ok { border-color:rgba(111,208,140,.4); }
+  .bigbtns { display:grid; grid-template-columns:repeat(auto-fill, minmax(250px, 1fr)); gap:12px; margin-bottom:18px; }
+  .bigbtn { text-align:left; background:var(--panel2); border:1px solid var(--line); color:var(--text); padding:18px; cursor:pointer; border-radius:6px; font:inherit; }
+  .bigbtn:hover { border-color:var(--sand); }
+  .bigbtn b { display:block; font:700 19px var(--head); margin-bottom:4px; } .bigbtn span { color:var(--dim); font-size:14px; }
+  .bigbtn:disabled { opacity:.5; cursor:default; }
 </style>
 </head>
 <body>
 <header>
   <h1><span class="mark">CS2</span><span>Kamarátsky turnaj</span></h1>
   <nav>
-    <button data-tab="guide" class="active">Návod</button>
+    <button data-tab="home" class="active">Domov</button>
+    <button data-tab="guide">Návod</button>
     <button data-tab="live">Živo</button>
     <button data-tab="director">Réžia</button>
     <button data-tab="series">Séria</button>
@@ -185,13 +202,40 @@
     <button data-tab="look">Vzhľad</button>
     <button data-tab="players">Hráči</button>
   </nav>
+  <button id="modeBtn" class="langbtn" onclick="toggleMode()">Pokročilé</button>
   <button id="langBtn" class="langbtn" onclick="switchLang()" title="Jazyk / Language">EN</button>
   <div id="status">● Odpojené od servera</div>
 </header>
 
 <main>
   <!-- NÁVOD – krok za krokom -->
-  <section id="guide" class="active">
+  <!-- DOMOV – jednoduchý režim: 4 svetlá a pár veľkých tlačidiel -->
+  <section id="home" class="active">
+    <h2 class="hello">Keď svietia všetky 4 svetlá nazeleno, si pripravený.</h2>
+    <div class="lights">
+      <div class="light" id="l1"><span class="bulb"></span><div><b>Program beží</b><span class="hint"></span></div></div>
+      <div class="light" id="l2"><span class="bulb"></span><div><b>CS2 je prepojené</b><span class="hint"></span></div></div>
+      <div class="light" id="l3"><span class="bulb"></span><div><b>CS2 posiela hru</b><span class="hint"></span></div></div>
+      <div class="light" id="l4"><span class="bulb"></span><div><b>Overlay je v OBS</b><span class="hint"></span></div></div>
+    </div>
+    <div class="bigbtns">
+      <button class="bigbtn" onclick="copyUrl()"><b>📋 Kopírovať adresu pre OBS</b><span>V OBS: Zdroje → + → Prehliadač → vlož adresu → šírka 1920, výška 1080</span></button>
+      <button class="bigbtn" id="homeSim" onclick="post('/api/simulate')"><b>▶ Skúšobný zápas</b><span>Vymyslený zápas, aby si videl, či všetko ide</span></button>
+      <button class="bigbtn" onclick="post('/api/scene', { name: 'intro', minutes: 5 }).then(() => toast('Overlay ukazuje úvod'))"><b>🎬 Ukázať úvod</b><span>„Začíname o chvíľu“ s odpočtom 5 minút</span></button>
+      <button class="bigbtn" onclick="post('/api/scene', { name: 'none' }).then(() => toast('Overlay ukazuje hru'))"><b>🎮 Späť na hru</b><span>Bežný overlay počas zápasu</span></button>
+    </div>
+    <div class="card">
+      <h3>Názvy tímov</h3>
+      <div class="row">
+        <label>Modrí (CT)<br><input id="homeCt" placeholder="Tím 1"></label>
+        <label>Oranžoví (T)<br><input id="homeT" placeholder="Tím 2"></label>
+        <button class="btn big" onclick="saveHomeTeams()">Uložiť</button>
+      </div>
+      <p class="muted">Logá, farby, séria, pavúk a ďalšie nájdeš pod tlačidlom <b>Pokročilé</b> hore.</p>
+    </div>
+  </section>
+
+  <section id="guide">
     <div class="card step">
       <div class="stepnum">1</div>
       <div class="stepbody">
@@ -254,7 +298,7 @@
         <p>Spustí sa vymyslený zápas, aby si videl, ako overlay vyzerá. Trvá asi 3 minúty a uloží sa do tabuľky – potom ho môžeš v záložke Zápasy zmazať.</p>
         <div class="row">
           <button class="btn big" id="simBtn" onclick="post('/api/simulate')">▶ Spustiť testovací zápas</button>
-          <a class="btn gray" href="/overlay.html?bg" target="_blank" style="text-decoration:none">Otvoriť overlay</a>
+          <a class="btn gray" href="/overlay.html?bg&preview" target="_blank" style="text-decoration:none">Otvoriť overlay</a>
         </div>
       </div>
     </div>
@@ -319,7 +363,7 @@
     </div>
     <div class="card">
       <h3>Overlay naživo</h3>
-      <div class="previewWrap"><iframe id="livePreview" data-src="/overlay.html?bg" scrolling="no"></iframe></div>
+      <div class="previewWrap"><iframe id="livePreview" data-src="/overlay.html?bg&preview" scrolling="no"></iframe></div>
     </div>
   </section>
 
@@ -532,7 +576,7 @@ function nameOf(steamid, fallback) {
 }
 
 function render() {
-  renderDiscord(); renderTeams(); renderLook(); renderGuide(); renderDirector(); renderSeries(); renderUploads(); renderLive(); renderTable(); renderMatches(); renderBracket(); renderPlayers();
+  renderHome(); renderDiscord(); renderTeams(); renderLook(); renderGuide(); renderDirector(); renderSeries(); renderUploads(); renderLive(); renderTable(); renderMatches(); renderBracket(); renderPlayers();
   if (!overlayFormFilled) { // formulár vyplníme len raz, aby sa ti neprepisoval pri písaní
     overlayFormFilled = true;
     $('ovTitle').value = state.overlay.title || '';
@@ -661,6 +705,7 @@ function switchLang() {
   location.reload();
 }
 startI18n(UI_LANG);
+setTimeout(applyMode, 0);
 
 // ---------- Krátke potvrdenie dole vpravo ----------
 let toastTimer;
@@ -932,6 +977,52 @@ function renderDiscord() {
   const d = state.discord || {};
   $('dcStatus').textContent = !d.set ? 'Discord nie je prepojený.'
     : d.ok === false ? `Prepojený, ale posledná správa neprešla: ${d.error}` : 'Discord je prepojený. Výsledky sa budú posielať samé.';
+}
+
+
+// ---------- Jednoduchý / pokročilý režim (pamätá si prehliadač) ----------
+let simple = (() => { try { return localStorage.getItem('cs2simple') !== '0'; } catch { return true; } })();
+function applyMode() {
+  document.body.classList.toggle('simple', simple);
+  $('modeBtn').textContent = simple ? 'Pokročilé' : 'Jednoduché';
+  if (simple) openTab('home');
+}
+function toggleMode() {
+  simple = !simple;
+  try { localStorage.setItem('cs2simple', simple ? '1' : '0'); } catch {}
+  applyMode();
+}
+
+// ---------- Domov: 4 svetlá ----------
+function light(id, ok, hint) {
+  $(id).classList.toggle('ok', !!ok);
+  $(id).querySelector('.hint').textContent = hint;
+}
+function renderHome() {
+  const live = state.live, cfg = state.cfg || {};
+  light('l1', true, 'Čierne okno nechaj zapnuté.');
+  light('l2', cfg.installed,
+    cfg.installed ? (cfg.changed ? 'Hotovo. Ak bolo CS2 zapnuté, vypni ho a zapni znova.' : 'Hotovo, urobilo sa to samo.')
+    : !cfg.checked ? 'Hľadám CS2…' : 'CS2 som nenašiel. Pokročilé → Návod → krok 1.');
+  const age = (Date.now() - live.lastUpdate) / 1000;
+  const playing = live.lastUpdate && age < 15;
+  const n = Object.keys(live.players).length;
+  light('l3', playing && n > 1,
+    !playing ? 'Zapni CS2 a choď do zápasu ako divák (spectator).'
+    : n <= 1 ? 'Vidno iba teba – prepni sa na diváka.' : `Funguje. Mapa ${live.map ? live.map.name.replace(/^de_/, '') : ''}, hráčov: ${n}.`);
+  light('l4', state.overlays > 0, state.overlays > 0 ? 'Overlay je otvorený.' : 'Klikni „Kopírovať adresu pre OBS“ a vlož ju do OBS.');
+  $('homeSim').disabled = state.simulating;
+  $('homeSim').querySelector('b').textContent = state.simulating ? 'Skúšobný zápas beží…' : '▶ Skúšobný zápas';
+  if (!homeFilled) {
+    homeFilled = true;
+    $('homeCt').value = sideName('CT') === 'CT' ? '' : sideName('CT');
+    $('homeT').value = sideName('T') === 'T' ? '' : sideName('T');
+  }
+}
+let homeFilled = false;
+function saveHomeTeams() {
+  post('/api/overlay', { ctName: $('homeCt').value.trim(), tName: $('homeT').value.trim(), ctTeam: '', tTeam: '' })
+    .then(() => { toast('Názvy tímov sú uložené'); overlayFormFilled = false; });
 }
 
 // ---------- Admin heslo ----------

@@ -3,90 +3,42 @@
 =====================================
 
 Rob iba jeden krok. Potom dalsi.
-Ked nieco nejde: urob fotku obrazovky
-a posli ju Simonovi.
+Ked nieco nejde: fotka obrazovky -> Simonovi.
 
+[ ] 1. Dvakrat klikni:  START.bat
+       (ak sa Windows na nieco opyta: Ano / Spustit aj tak)
 
--------------------------------------
- CAST 1 - ZAPNI PROGRAM
--------------------------------------
+[ ] 2. Otvori sa stranka so 4 svetlami.
+       Cierne okno NEZATVARAJ.
 
-[ ] 1. Dvakrat klikni na:  START.bat
+[ ] 3. Svetlo "CS2 je prepojene" je ZELENE?   ANO / NIE
 
-[ ] 2. Otvori sa CIERNE okno.
-       NEZATVARAJ HO. Nechaj ho tak.
+[ ] 4. Zapni CS2 (ak bezalo, vypni a zapni).
 
-[ ] 3. Otvori sa STRANKA v prehliadaci.
+[ ] 5. Stlac  ~  (vlavo hore pod Esc).
+       Ak sa nic neotvori: Nastavenia -> Hra -> Povolit konzolu -> ANO.
 
-[ ] 4. Na stranke klikni na tlacidlo:
-       "Nainstalovat do CS2"
+[ ] 6. Napis a Enter:   map de_mirage
+       Pockaj na mapu.
 
-[ ] 5. Ma napisat "Hotovo".
-       Ak napise nieco ine -> fotka -> Simonovi.
-
-
--------------------------------------
- CAST 2 - ZAPNI CS2
--------------------------------------
-
-[ ] 6. Ak je CS2 zapnute: VYPNI HO.
-
-[ ] 7. Zapni CS2.
-
-[ ] 8. Stlac klaves  ~
-       (je vlavo hore, pod Esc)
-       Otvori sa okienko na pisanie.
-
-       Ak sa neotvori:
-       Nastavenia -> Hra -> "Povolit konzolu" -> ANO.
-       Potom znova  ~
-
-[ ] 9. Napis toto a stlac Enter:
-
-          map de_mirage
-
-       Pockaj, kym sa mapa nacita.
-
-[ ] 10. Znova stlac  ~  a napis
-        (kazdy riadok + Enter):
-
+[ ] 7. Stlac ~ a napis (kazdy riadok + Enter):
           bot_kick
           bot_quota 10
           mp_warmup_end
 
-[ ] 11. Stlac  M  (vyber timu)
-        a klikni na  DIVAK  (oko / Spectate).
+[ ] 8. Stlac M a klikni DIVAK (oko / Spectate).
 
+[ ] 9. Alt+Tab na stranku.
+       Svetlo "CS2 posiela hru" je ZELENE?   ANO / NIE
 
--------------------------------------
- CAST 3 - POZRI SA, CI TO IDE
--------------------------------------
+[ ] 10. Klikni "Kopirovat adresu pre OBS" a vloz ju do OBS
+        (Zdroje -> + -> Prehliadac -> URL, sirka 1920, vyska 1080).
+        Svetlo "Overlay je v OBS" je ZELENE?  ANO / NIE
 
-[ ] 12. Prepni sa na stranku (Alt+Tab).
+[ ] 11. Pockaj par kol. Vidis v OBS skore, hracov
+        a vpravo hore kto koho zabil?  ANO / NIE
 
-[ ] 13. Pozri krok 2 na stranke:
-        ZELENA bodka = funguje
-        CERVENA bodka = nefunguje -> fotka -> Simonovi
-
-[ ] 14. Klikni hore na "Zivo".
-        Vidis mena botov a skore?  ANO / NIE
-
-[ ] 15. Klikni na "Otvorit overlay"
-        (v Navode, krok 5).
-        Vidis skore hore a hracov dole?  ANO / NIE
-
-[ ] 16. Pockaj, kym boti dohraju par kol.
-        Pise sa vpravo hore, kto koho zabil?  ANO / NIE
-
-
--------------------------------------
- HOTOVO
--------------------------------------
-
-Posli Simonovi:
-  - fotku stranky (krok 14)
-  - fotku overlayu (krok 15)
-  - ANO / NIE z krokov 14, 15, 16
-
-Koniec: v CS2 napis  quit  .
-Cierne okno zavri krizikom.
+HOTOVO - posli Simonovi:
+  - fotku stranky so svetlami
+  - fotku OBS
+  - ANO / NIE z krokov 3, 9, 10, 11
