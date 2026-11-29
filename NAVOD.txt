@@ -10,7 +10,7 @@
 ČO POTREBUJEŠ
   - počítač s Windows, CS2 a OBS
   - byť v zápase ako DIVÁK (nie hrať)
-  - Node.js sa nainštaluje sám
+  - Node.js (zadarmo z nodejs.org, verzia LTS)
 
 
 -----------------------------------------------------
@@ -41,7 +41,7 @@
     (Zdroje → + → Prehliadač → URL, šírka 1920, výška 1080 – pre 4K daj 3840 a 2160, overlay sa sám zväčší)
 
   Všetky 4 zelené = hotovo.
-  Nabudúce stačí ikona "CS2 Turnaj" na ploche.
+  Nabudúce stačí znova START.bat.
 
   Všetko ostatné (logá, séria, pavúk, réžia…) je pod tlačidlom
   "Pokročilé" hore na stránke.

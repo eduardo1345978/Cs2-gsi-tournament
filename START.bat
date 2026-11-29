@@ -1,41 +1,46 @@
 @echo off
-chcp 65001 >nul
+rem =====================================================================
+rem  CS2 Turnaj - spustenie programu
+rem  Tento subor iba najde Node.js a spusti server.js. Nic neinstaluje,
+rem  nic nestahuje a nic nemeni vo Windows. Mozes si ho otvorit v Notepade.
+rem =====================================================================
 title CS2 Turnaj - NEZATVARAJ toto okno
 cd /d "%~dp0"
 
-rem ---------- 1) Node.js: ak chyba, skusime ho nainstalovat sami ----------
-where node >nul 2>nul
-if errorlevel 1 (
-  echo.
-  echo  Instalujem Node.js ^(potrebuje ho program^). Ak sa Windows opyta, klikni Ano.
-  echo  Installing Node.js. If Windows asks, click Yes.
-  echo.
-  winget install -e --id OpenJS.NodeJS.LTS --accept-source-agreements --accept-package-agreements
-  rem po instalacii este nie je v PATH tohto okna - pridame ho rucne
-  set "PATH=%PATH%;%ProgramFiles%\nodejs"
-)
-where node >nul 2>nul
-if errorlevel 1 (
-  echo.
-  echo  ============================================================
-  echo   Node.js sa nepodarilo nainstalovat automaticky.
-  echo   1. Otvori sa stranka nodejs.org
-  echo   2. Stiahni verziu "LTS" a nainstaluj ju ^(stale len Dalej^)
-  echo   3. Potom znova dvakrat klikni na START.bat
-  echo   Node.js is missing - install the LTS version from nodejs.org
-  echo  ============================================================
-  echo.
-  start https://nodejs.org/
-  pause
-  exit /b
-)
+rem --- 1) Najdeme Node.js (najprv v PATH, potom na beznych miestach) ---
+set "NODE=node"
+where node >nul 2>nul && goto :mame_node
+set "NODE=%ProgramFiles%\nodejs\node.exe"
+if exist "%NODE%" goto :mame_node
+set "NODE=%ProgramFiles(x86)%\nodejs\node.exe"
+if exist "%NODE%" goto :mame_node
+set "NODE=%LOCALAPPDATA%\Programs\nodejs\node.exe"
+if exist "%NODE%" goto :mame_node
+if defined NVM_SYMLINK set "NODE=%NVM_SYMLINK%\node.exe"
+if defined NVM_SYMLINK if exist "%NODE%" goto :mame_node
+goto :chyba_node
 
-rem ---------- 2) Ikona na ploche (iba prvy raz) ----------
-if not exist "%USERPROFILE%\Desktop\CS2 Turnaj.lnk" (
-  powershell -NoProfile -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\CS2 Turnaj.lnk'); $s.TargetPath='%~dp0START.bat'; $s.WorkingDirectory='%~dp0'; $s.IconLocation='%SystemRoot%\System32\shell32.dll,137'; $s.Save()" >nul 2>nul
-  echo  Na plochu som pridal ikonu "CS2 Turnaj" - nabuduce staci kliknut na nu.
-)
+:mame_node
+echo.
+echo  Spustam CS2 Turnaj... / Starting CS2 Turnaj...
+echo  Prehliadac sa otvori sam. Toto okno nechaj otvorene.
+echo.
+"%NODE%" server.js --open
+echo.
+echo  Program sa zastavil. Ak vyssie vidis chybu, posli ju Simonovi.
+pause
+exit /b
 
-rem ---------- 3) Spustenie ----------
-node server.js --open
+:chyba_node
+echo.
+echo  ============================================================
+echo   Nenasiel som Node.js.
+echo   1. Na stranke nodejs.org stiahni verziu LTS a nainstaluj ju
+echo   2. Restartuj pocitac (aby ho Windows nasiel)
+echo   3. Znova dvakrat klikni na START.bat
+echo.
+echo   Node.js not found - install the LTS version from nodejs.org,
+echo   restart the PC and run START.bat again.
+echo  ============================================================
+echo.
 pause

@@ -1,11 +1,11 @@
 NAVOD PRE ADAMA
 ===============
 
+0. Ak nemas Node.js: nodejs.org -> LTS -> nainstaluj -> restartuj PC.
 1. Na GitHube: zelene tlacidlo "Code" -> "Download ZIP".
 2. ZIP rozbal (pravym na neho -> Extrahovat vsetko).
 3. Dvakrat klikni na START.bat
    - ak vyskoci modre okno: "Dalsie informacie" -> "Spustit aj tak"
-   - ak sa Windows opyta na instalaciu: klikni Ano
 4. Otvori sa stranka so 4 SVETLAMI. Cierne okno NEZATVARAJ.
 
 Teraz rob iba to, co pise pri CERVENOM svetle:
@@ -15,6 +15,6 @@ Teraz rob iba to, co pise pri CERVENOM svetle:
 
 Vsetky 4 svetla ZELENE = hotovo.
 
-Nabuduce: staci ikona "CS2 Turnaj" na ploche.
+Nabuduce: znova START.bat.
 
 NEJDE TO? Fotka obrazovky -> Simonovi.
