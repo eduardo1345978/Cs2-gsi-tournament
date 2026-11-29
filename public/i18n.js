@@ -66,8 +66,8 @@ const I18N_EN = {
   'Ocenenia': 'Awards', 'MVP, kráľ headshotov, majster clutchov a ďalšie': 'MVP, headshot king, clutch master and more', 'Ocenenia turnaja': 'Tournament awards',
   'MVP turnaja': 'Tournament MVP', 'Kráľ headshotov': 'Headshot king', 'Majster clutchov': 'Clutch master', 'Kráľ prvých killov': 'Entry king',
   'Najvyššie ADR': 'Highest ADR', 'Najviac killov v zápase': 'Most kills in a match', 'Šanca na výhru kola': 'Round win chance',
-  'Body: výhra 3, remíza 1. Pri rovnosti rozhoduje K/D. HS % = koľko killov bolo headshotom, ADR = priemerný damage za kolo.':
-    'Points: win 3, draw 1. Ties are broken by K/D. HS % = share of headshot kills, ADR = average damage per round.',
+  'Body: výhra 3, remíza 1. Pri rovnosti rozhoduje rating. HS % = koľko killov bolo headshotom, ADR = priemerný damage za kolo.':
+    'Points: win 3, draw 1. Ties are broken by rating. HS % = share of headshot kills, ADR = average damage per round.',
   'Výsledky na Discord': 'Results to Discord', 'Poslať testovaciu správu': 'Send test message', 'Odpojiť': 'Disconnect',
   'Po každom zápase pošle program výsledok, MVP a štatistiky do vášho Discord kanála. Webhook vytvoríš v Discorde: nastavenia kanála →':
     'After every match the program posts the result, MVP and stats to your Discord channel. Create a webhook in Discord: channel settings →',
@@ -92,6 +92,13 @@ const I18N_EN = {
   '🎮 Späť na hru': '🎮 Back to game', 'Názvy tímov': 'Team names', 'Modrí (CT)': 'Blue (CT)', 'Oranžoví (T)': 'Orange (T)', 'Tím 1': 'Team 1', 'Tím 2': 'Team 2',
   'Logá, farby, séria, pavúk a ďalšie nájdeš pod tlačidlom': 'Logos, colours, series, bracket and more are under the button',
   'hore.': 'at the top.', 'Názvy tímov sú uložené': 'Team names saved', 'Overlay ukazuje úvod': 'The overlay shows the intro',
+  'Technická pauza': 'Technical pause', 'Timeout': 'Timeout', 'Zápas bude čoskoro pokračovať': 'The match will resume shortly',
+  'Rating': 'Rating', 'Najviac ACE': 'Most aces', 'Autopilot': 'Autopilot',
+  'Rating 1,00 = priemerný hráč (vzorec HLTV 1.0).': 'Rating 1.00 = average player (HLTV 1.0 formula).',
+  '📄 Stiahnuť výsledky na zdieľanie': '📄 Download results to share', '📄 Výsledky na zdieľanie': '📄 Results to share',
+  'Stiahne stránku s tabuľkou, oceneniami a zápasmi – pošli ju do Discordu': 'Downloads a page with standings, awards and matches – share it on Discord',
+  '– scény sa prepínajú samé: rozcvička → úvod, začiatok zápasu → hra, po zápase → tabuľka': '– scenes switch by themselves: warmup → intro, match start → game, after the match → standings',
+  'Autopilot je zapnutý': 'Autopilot on', 'Autopilot je vypnutý': 'Autopilot off',
   // --- živo / tabuľka / zápasy ---
   'Čakám na dáta z CS2…': 'Waiting for data from CS2…', 'Udalosti': 'Events', 'Žiadni hráči': 'No players',
   'Hráč': 'Player', 'Killy': 'Kills', 'Smrti': 'Deaths', 'Asist.': 'Ast.', 'Body': 'Points', 'V': 'W', 'R': 'D', 'P': 'L',
@@ -199,6 +206,7 @@ const I18N_EN_PATTERNS = [
   [/^(CS2 posiela dáta|Beží testovací zápas) z mapy (\S*), hráčov: (\d+)(\. Vidno iba teba – prepni sa na diváka\.)?$/,
     (m, what, map, n, solo) => `${what.startsWith('CS2') ? 'CS2 is sending data' : 'Test match running'} from ${map}, players: ${n}${solo ? ". Only you are visible – switch to spectator." : ''}`],
   [/^Tím (.+) je uložený$/, 'Team $1 saved'],
+  [/^rating (.+)$/, 'rating $1'], [/^(\d+)× ACE, (\d+)× 4K$/, '$1× ace, $2× 4K'],
   [/^Funguje\. Mapa (\S*), hráčov: (\d+)\.$/, 'Working. Map $1, players: $2.'],
   [/^(.+) postupuje v pavúkovi$/, '$1 advances in the bracket'],
   [/^Prepojený, ale posledná správa neprešla: (.+)$/, 'Connected, but the last message failed: $1'],

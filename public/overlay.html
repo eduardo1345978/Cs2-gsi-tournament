@@ -276,7 +276,7 @@
   .rdot.bomb::after { content:''; position:absolute; right:-5px; top:-5px; width:9px; height:9px; border-radius:50%; background:var(--red); border:1px solid #000; }
 
   /* =============== 1v1 a CLUTCH =============== */
-  #duel { top:120px; display:flex; align-items:stretch; gap:0; }
+  #duel { top:168px; display:flex; align-items:stretch; gap:0; }
   #duel .dp { width:330px; background:var(--panel); padding:12px 18px; display:flex; flex-direction:column; gap:4px; }
   #duel .dp.ct { box-shadow:inset 4px 0 var(--ct); text-align:left; } #duel .dp.t { box-shadow:inset -4px 0 var(--t); text-align:right; }
   #duel .dname { font-size:26px; font-weight:700; }
@@ -287,7 +287,7 @@
   #duel .vs { width:90px; display:grid; place-items:center; background:#0a0b0d; font-family:var(--stencil); font-size:40px; color:var(--sand); }
   #duel.show .dp.ct { animation: inL .45s both; } #duel.show .dp.t { animation: inR .45s both; } #duel.show .vs { animation: popIn .5s .2s both; }
 
-  #clutch { top:120px; background:var(--panel); padding:10px 34px 12px; display:flex; align-items:center; gap:18px; }
+  #clutch { top:168px; background:var(--panel); padding:10px 34px 12px; display:flex; align-items:center; gap:18px; }
   #clutch .cname { font-size:26px; font-weight:700; }
   #clutch .cvs { font-family:var(--stencil); font-size:46px; line-height:1; }
   #clutch .clbl { font-size:16px; color:var(--dim); font-weight:600; }
@@ -339,7 +339,7 @@
   body.scene-full #top, body.scene-full .side, body.scene-full #obs, body.scene-full #feed, body.scene-full #radar,
   body.scene-dim .side, body.scene-dim #obs, body.scene-dim #feed, body.scene-dim #radar, body.scene-on #spot,
   body.scene-on #duel, body.scene-on #clutch, body.scene-on #roundEnd, body.scene-on #tstats,
-  body.scene-on #final, body.scene-on #warmup, body.scene-on #freeze { display:none !important; }
+  body.scene-on #final, body.scene-on #warmup, body.scene-on #freeze, body.scene-on #pause, body.scene-on #mk { display:none !important; }
 
   .sc-title { color:var(--sand); font-size:26px; font-weight:700; }
   .sc-head { font-family:var(--stencil); font-size:92px; line-height:1; margin-top:6px; letter-spacing:1px; }
@@ -417,6 +417,21 @@
   .award.mvp .an { font-size:44px; font-family:var(--stencil); font-weight:400; }
   .award.mvp .at { color:var(--gold); font-size:20px; }
   body.no-winprob #winprob { display:none !important; }
+  /* =============== ACE / 4K =============== */
+  #mk { position:absolute; left:50%; top:330px; transform:translateX(-50%); text-align:center; pointer-events:none; opacity:0; }
+  #mk.mkshow { animation: mkIn 4s ease-out both; }  /* nie .show – tá trieda má opacity:1 !important */
+  #mk .n { font-family:var(--stencil); font-size:170px; line-height:.9; letter-spacing:4px; color:var(--gold);
+           text-shadow:0 0 30px rgba(242,201,76,.45), 0 6px 0 rgba(0,0,0,.5); }
+  #mk .who { display:inline-block; margin-top:8px; background:var(--panel); padding:6px 22px; font-size:28px; font-weight:700; }
+  @keyframes mkIn { 0% { opacity:0; transform:translateX(-50%) scale(2.2); } 8% { opacity:1; transform:translateX(-50%) scale(.95); }
+                    12% { transform:translateX(-50%) scale(1); } 80% { opacity:1; } 100% { opacity:0; transform:translateX(-50%) scale(1.04); } }
+
+  /* =============== PAUZA / TIMEOUT =============== */
+  #pause { top:300px; background:var(--panel); padding:14px 44px 16px; }
+  #pause .ph { font-family:var(--stencil); font-size:46px; color:var(--sand); line-height:1; }
+  #pause .pt { font-size:20px; color:var(--dim); font-weight:600; margin-top:4px; }
+  #pause.show { animation: clutchPulse 2s ease-in-out infinite; }
+  body.no-multikill #mk { display:none !important; }
 </style>
 </head>
 <body>
@@ -454,6 +469,8 @@
   <div id="clutch" class="center"></div>
   <div id="tstats" class="center stpanel"></div>
   <div id="spot"></div>
+  <div id="mk"></div>
+  <div id="pause" class="center"></div>
   <div id="scene"></div>
 
 <script src="/i18n.js"></script>
@@ -649,6 +666,8 @@ function render() {
   renderRadar(m, players, live.observed, phase !== 'gameover');
   renderDuel(players, live, phase === 'live' && rp === 'live');
   renderWinChance(players, live, phase === 'live' && rp === 'live');
+  renderMultikill(live);
+  renderPause(live);
   renderHalftimeStats(live, m);
   renderSeriesDots();
   renderSpotlight(players.find((p) => p.id === live.observed), inRound && !DEMO);
@@ -1038,7 +1057,7 @@ function renderSpotlight(p, visible) {
   const lb = (state.leaderboard || []).find((r) => r.steamid === p.id);
   const color = p.team === 'CT' ? 'var(--ct)' : 'var(--t)';
   const name = nick(p.id, p.name);
-  const st = lb ? [['Zápasy', lb.matches], ['Killy', lb.kills], ['K/D', lb.kd], ['MVP', lb.mvps]]
+  const st = lb ? [['Rating', lb.rating.toFixed(2)], ['Zápasy', lb.matches], ['K/D', lb.kd], ['ADR', lb.adr]]
                 : [['Killy', p.stats.kills], ['Smrti', p.stats.deaths], ['MVP', p.stats.mvps]];
   el.innerHTML = `<div class="ph" style="background:${color}">${saved.photo ? `<img src="${saved.photo}" alt="">` : esc(initials(name))}</div>
     <div><div class="sname">${esc(name)}</div><div class="steam">${esc(teamName(p.team))}${lb ? ', celý turnaj' : ', tento zápas'}</div>
@@ -1197,6 +1216,35 @@ function awardsHtml() {
     ${list.map((a, i) => `<div class="award ${a.key === 'mvp' ? 'mvp' : ''}" style="--i:${a.key === 'mvp' ? list.length : i}">
       <div class="aph">${photo(a)}</div><div><div class="at">${esc(a.title)}</div><div class="an">${esc(a.name)}</div><div class="av">${esc(a.value)}</div></div></div>`).join('')}
   </div></div>`;
+}
+
+
+// =============================================================
+//  ACE / 4K – veľký nápis na 4 sekundy
+// =============================================================
+let mkShown = 0;
+function renderMultikill(live) {
+  const mk = live.multikill;
+  if (!mk || mk.at === mkShown || Date.now() - mk.at > 4000 || DEMO) return;
+  mkShown = mk.at;
+  const el = $('mk');
+  el.innerHTML = `<div class="n">${mk.n === 5 ? 'ACE' : mk.n + 'K'}</div>
+    <div class="who" style="color:var(--${mk.team.toLowerCase()})">${esc(nick(mk.id, mk.name))}</div>`;
+  el.classList.remove('mkshow'); void el.offsetWidth; el.classList.add('mkshow');
+  if (state.overlay.sound !== false) Sfx.play(mk.n === 5 ? 'clutchWin' : 'round');
+}
+
+// =============================================================
+//  PAUZA / TIMEOUT
+// =============================================================
+function renderPause(live) {
+  const ph = live.countdown ? live.countdown.phase : '';
+  const on = ph === 'paused' || ph === 'timeout_ct' || ph === 'timeout_t';
+  $('pause').classList.toggle('show', on);
+  if (!on) return;
+  const head = ph === 'paused' ? 'Technická pauza' : 'Timeout';
+  const who = ph === 'timeout_ct' ? teamName('CT') : ph === 'timeout_t' ? teamName('T') : 'Zápas bude čoskoro pokračovať';
+  setHtml($('pause'), `<div class="ph">${head}</div><div class="pt">${esc(who)}</div>`);
 }
 
 // ---------- Ukážkové dáta pre náhľad ----------

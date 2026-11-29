@@ -100,7 +100,7 @@ async function test(name, fn) {
   const fakeDiscord = http.createServer((req, res) => {
     let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => { discordGot.push(JSON.parse(b)); res.writeHead(204); res.end(); });
   }).listen(3997);
-  const srv = spawn(process.execPath, [path.join(__dirname, 'server.js')], { env: { ...process.env, PORT, DATA_FILE: DATA, DISCORD_TEST: '1' }, stdio: 'ignore' });
+  const srv = spawn(process.execPath, [path.join(__dirname, 'server.js')], { env: { ...process.env, PORT, DATA_FILE: DATA, DISCORD_TEST: '1', AUTOPILOT_DELAY: '300' }, stdio: 'ignore' });
   await sleep(700);
   try {
     await post('/api/teams/save', { id: 'a', name: 'Tím A' });
@@ -122,11 +122,20 @@ async function test(name, fn) {
       assert.strictEqual(s.live.clutch, null, 'v rozcvičke nemá byť clutch');
     });
 
+    await test('Autopilot: počas rozcvičky ukáže úvod', async () => {
+      const s = await state();
+      assert.strictEqual(s.scene.name, 'intro');
+    });
+
     await test('Začiatok zápasu po rozcvičke vynuluje štatistiky', async () => {
       resetPlayers(); map.phase = 'live'; newRound(); await send();
       const s = await state();
       assert.strictEqual(s.live.history.length, 0);
       assert.strictEqual(s.live.teamStats.A.kills, 0);
+    });
+
+    await test('Autopilot: keď zápas začne, prepne na hru', async () => {
+      assert.strictEqual((await state()).scene.name, 'none');
     });
 
     await test('Kill a smrť prídu v dvoch rôznych správach – kill feed aj tak vie obeť', async () => {
@@ -152,6 +161,11 @@ async function test(name, fn) {
       const s = await state();
       assert.ok(!s.live.players[T_IDS[4]], 'odpojený hráč ostal v zozname');
       visible = null;
+    });
+
+    await test('Odpojený hráč sa vráti (kvôli ďalším testom)', async () => {
+      await send();
+      assert.ok((await state()).live.players[T_IDS[4]]);
     });
 
     await test('Clutch: posledný CT proti dvom T sa ukáže', async () => {
@@ -200,6 +214,15 @@ async function test(name, fn) {
       kill(CT_IDS[1], T_IDS[1]); await send();       // CT_IDS sú tím A, teraz hrajú za T
       const s = await state();
       assert.strictEqual(s.live.teamStats.A.kills, before + 1);
+    });
+
+    await test('ACE: 5 killov v jednom kole sa oznámi', async () => {
+      newRound(); await send(); round = { phase: 'live' }; await send();
+      for (const v of CT_IDS) kill(T_IDS[3], v);
+      await send();
+      const mk = (await state()).live.multikill;
+      assert.ok(mk && mk.n === 5, `multikill: ${JSON.stringify(mk)}`);
+      assert.strictEqual(mk.id, T_IDS[3]);
     });
 
     await test('Reštart zápasu (mp_restartgame) začne nový zápas', async () => {
@@ -252,6 +275,27 @@ async function test(name, fn) {
         assert.ok(!txt.includes('salt') && !txt.includes('tajne123'));
       });
     } else results.push(['--  ', 'Testy hesla preskočené (počítač nemá sieťovú adresu)']);
+
+    await test('Autopilot: po konci zápasu ukáže tabuľku', async () => {
+      await sleep(500);
+      assert.strictEqual((await state()).scene.name, 'leaderboard');
+    });
+    await test('Zápas uloží priebeh kôl a názvy tímov', async () => {
+      const m = (await state()).matches[0];
+      assert.ok(Array.isArray(m.history), 'chýba priebeh kôl');
+      assert.strictEqual(m.teams.CT, 'Tím B');
+    });
+    await test('Rating hráčov sa vypočíta (1,00 = priemer)', async () => {
+      const row = (await state()).leaderboard.find((r) => r.steamid === CT_IDS[0]);
+      assert.ok(row.rating > 0 && row.rating < 5, `rating ${row.rating}`);
+    });
+    await test('Export výsledkov: HTML stránka s tímami a bezpečnými menami', async () => {
+      const res = await fetch(URL + '/export');
+      const html = await res.text();
+      assert.ok(res.headers.get('content-disposition').includes('turnaj-vysledky.html'));
+      assert.ok(html.includes('Tímy') || html.includes('Tím B'), 'chýbajú tímy');
+      assert.ok(html.includes('&lt;b&gt;Tomáš') && !html.includes('<b>Tomáš&'), 'meno s HTML nie je ošetrené');
+    });
 
     await test('Zápas uloží osobné štatistiky (headshoty, damage) pre HS % a ADR', async () => {
       const s = await state();

@@ -19,12 +19,12 @@
   a { color:var(--sand); }
   :focus-visible { outline:2px solid var(--sand); outline-offset:2px; }
 
-  header { display:flex; align-items:center; gap:28px; padding:0 28px; height:64px; background:#101317; border-bottom:1px solid var(--line); position:sticky; top:0; z-index:5; }
+  header { display:flex; align-items:center; gap:18px; padding:0 28px; height:64px; background:#101317; border-bottom:1px solid var(--line); position:sticky; top:0; z-index:5; }
   header h1 { margin:0; display:flex; align-items:center; gap:12px; font-size:19px; white-space:nowrap; }
   .mark { font-family:var(--stencil); font-weight:400; font-size:17px; background:var(--sand); color:var(--sand-ink); padding:3px 9px 2px;
           clip-path:polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px); }
   nav { display:flex; height:100%; overflow-x:auto; }
-  nav button { background:none; border:0; color:var(--dim); font:600 15px var(--head); padding:0 14px; cursor:pointer; position:relative; white-space:nowrap; }
+  nav button { background:none; border:0; color:var(--dim); font:600 15px var(--head); padding:0 10px; cursor:pointer; position:relative; white-space:nowrap; }
   nav button:hover { color:var(--text); }
   nav button.active { color:var(--text); }
   nav button.active::after { content:''; position:absolute; left:12px; right:12px; bottom:0; height:3px; background:var(--sand); }
@@ -184,6 +184,9 @@
   .bigbtn:hover { border-color:var(--sand); }
   .bigbtn b { display:block; font:700 19px var(--head); margin-bottom:4px; } .bigbtn span { color:var(--dim); font-size:14px; }
   .bigbtn:disabled { opacity:.5; cursor:default; }
+  .hist { display:flex; gap:3px; flex-wrap:wrap; margin:10px 0 4px; }
+  .hist i { width:22px; height:22px; display:grid; place-items:center; font-style:normal; font-size:12px; border-radius:3px; background:var(--line); }
+  .hist .ct { background:#1d3557; color:var(--ct); } .hist .t { background:#4a3212; color:var(--t); }
 </style>
 </head>
 <body>
@@ -346,6 +349,8 @@
     <div class="card">
       <h3>Čo práve ukazuješ</h3>
       <p class="muted" style="margin-top:0">Klikni a overlay v OBS sa hneď prepne. „Hra“ vráti bežný pohľad na zápas.</p>
+      <div class="row"><label class="chk"><input type="checkbox" id="optAutopilot" onchange="post('/api/overlay', { autopilot: this.checked }).then(() => toast(this.checked ? 'Autopilot je zapnutý' : 'Autopilot je vypnutý'))">
+        <b>Autopilot</b>&nbsp;– scény sa prepínajú samé: rozcvička → úvod, začiatok zápasu → hra, po zápase → tabuľka</label></div>
       <div class="scenes" id="sceneBtns">
         <button class="scbtn" data-scene="none"><b>Hra</b><span>Bežný overlay počas zápasu</span></button>
         <button class="scbtn" data-scene="intro"><b>Úvod</b><span>Začíname o chvíľu, tímy a súpisky, odpočet</span></button>
@@ -354,6 +359,7 @@
         <button class="scbtn" data-scene="veto"><b>Výber máp</b><span>Bany a picky zo záložky Séria</span></button>
         <button class="scbtn" data-scene="bracket"><b>Pavúk</b><span>Kto s kým hrá a kto postúpil</span></button>
         <button class="scbtn" data-scene="leaderboard"><b>Tabuľka hráčov</b><span>Top 10 hráčov turnaja</span></button>
+        <a class="scbtn" href="/export" download style="text-decoration:none"><b>📄 Výsledky na zdieľanie</b><span>Stiahne stránku s tabuľkou, oceneniami a zápasmi – pošli ju do Discordu</span></a>
         <button class="scbtn" data-scene="awards"><b>Ocenenia</b><span>MVP, kráľ headshotov, majster clutchov a ďalšie</span></button>
       </div>
       <div class="row">
@@ -401,7 +407,8 @@ Train</textarea></label>
   <!-- TABUĽKA -->
   <section id="table">
     <div class="card"><table id="leaderboard"></table>
-      <p class="muted">Body: výhra 3, remíza 1. Pri rovnosti rozhoduje K/D. HS % = koľko killov bolo headshotom, ADR = priemerný damage za kolo.</p></div>
+      <p class="muted">Body: výhra 3, remíza 1. Pri rovnosti rozhoduje rating. HS % = koľko killov bolo headshotom, ADR = priemerný damage za kolo. Rating 1,00 = priemerný hráč (vzorec HLTV 1.0).</p>
+      <p><a class="btn" href="/export" download style="text-decoration:none">📄 Stiahnuť výsledky na zdieľanie</a></p></div>
   </section>
 
   <!-- ZÁPASY -->
@@ -619,28 +626,43 @@ function renderLive() {
 function renderTable() {
   const lb = state.leaderboard;
   $('leaderboard').innerHTML = `<tr><th>#</th><th>Hráč</th><th>Zápasy</th><th>V</th><th>R</th><th>P</th>
-    <th>Killy</th><th>Smrti</th><th>Asist.</th><th>K/D</th><th>HS %</th><th>ADR</th><th>MVP</th><th>Body</th></tr>` +
+    <th>Killy</th><th>Smrti</th><th>Asist.</th><th>K/D</th><th>HS %</th><th>ADR</th><th>MVP</th><th>Rating</th><th>Body</th></tr>` +
     (lb.length ? lb.map((r, i) => `<tr><td>${i + 1}</td><td><b>${esc(r.name)}</b></td><td>${r.matches}</td>
       <td class="win">${r.wins}</td><td>${r.draws}</td><td class="loss">${r.losses}</td>
-      <td>${r.kills}</td><td>${r.deaths}</td><td>${r.assists}</td><td>${r.kd}</td><td>${r.hsPct}</td><td>${r.adr}</td><td>${r.mvps}</td>
+      <td>${r.kills}</td><td>${r.deaths}</td><td>${r.assists}</td><td>${r.kd}</td><td>${r.hsPct}</td><td>${r.adr}</td><td>${r.mvps}</td><td class="${r.rating >= 1 ? 'win' : 'loss'}">${r.rating.toFixed(2)}</td>
       <td><b>${r.points}</b></td></tr>`).join('')
-      : '<tr><td colspan="14" class="muted">Zatiaľ žiadny dohraný zápas.</td></tr>');
+      : '<tr><td colspan="15" class="muted">Zatiaľ žiadny dohraný zápas.</td></tr>');
 }
 
+// rating jedného hráča v jednom zápase (rovnaký vzorec ako na serveri)
+function matchRating(p) {
+  if (!p.rounds) return null;
+  const k = p.k || [];
+  const multi = ((k[1] || 0) + 4 * (k[2] || 0) + 9 * (k[3] || 0) + 16 * (k[4] || 0) + 25 * (k[5] || 0)) / p.rounds / 1.277;
+  return (p.kills / p.rounds / 0.679 + 0.7 * ((p.rounds - p.deaths) / p.rounds / 0.317) + multi) / 2.7;
+}
+const REASON_SYM = { 'Eliminácia': '✖', 'Bomba vybuchla': '💥', 'Bomba zneškodnená': '✂', 'Čas vypršal': '⏱' };
 function renderMatches() {
-  if (!state.matches.length) { $('matchList').innerHTML = '<div class="card muted">Zatiaľ žiadne zápasy.</div>'; return; }
-  $('matchList').innerHTML = state.matches.map((m) => {
-    const side = (team) => m.players.filter((p) => p.team === team)
-      .map((p) => `${esc(nameOf(p.steamid, p.name))} <span class="muted">${p.kills}/${p.assists}/${p.deaths}</span>`).join('<br>');
+  if (!state.matches.length) { $('matchList')._html = ''; $('matchList').innerHTML = '<div class="card muted">Zatiaľ žiadne zápasy.</div>'; return; }
+  const html = state.matches.map((m) => {
+    const side = (team) => m.players.filter((p) => p.team === team).sort((a, b) => b.kills - a.kills)
+      .map((p) => { const r = matchRating(p);
+        return `${esc(nameOf(p.steamid, p.name))} <span class="muted">${p.kills}/${p.assists}/${p.deaths}</span>${r !== null ? ` <span class="${r >= 1 ? 'win' : 'loss'}">${r.toFixed(2)}</span>` : ''}`; }).join('<br>');
+    const t = m.teams || {};
     return `<div class="card">
       <div class="row" style="justify-content:space-between">
-        <b>${esc(m.map)} · <span style="color:var(--ct)">${m.ct}</span> : <span style="color:var(--t)">${m.t}</span></b>
+        <b>${esc(t.CT || 'CT')} <span style="color:var(--ct)">${m.ct}</span> : <span style="color:var(--t)">${m.t}</span> ${esc(t.T || 'T')}
+          <span class="muted" style="font-weight:400">${esc(m.map)}</span></b>
         <span class="muted">${new Date(m.date).toLocaleString('sk')}</span>
         <button class="btn red" onclick="deleteMatch('${m.id}')">Zmazať</button>
       </div>
+      ${m.history ? `<div class="hist">${m.history.map((h, i) => `<i class="${h.winner.toLowerCase()}" title="Kolo ${i + 1}: ${esc(h.reason)}">${REASON_SYM[h.reason] || ''}</i>`).join('')}</div>` : ''}
       <div class="teams"><div><b style="color:var(--ct)">CT</b><br>${side('CT')}</div>
         <div><b style="color:var(--t)">T</b><br>${side('T')}</div></div></div>`;
   }).join('');
+  if ($('matchList')._html === html) return;
+  $('matchList')._html = html;
+  $('matchList').innerHTML = html;
 }
 
 function renderBracket() {
@@ -863,6 +885,7 @@ document.querySelectorAll('.scbtn').forEach((b) => b.onclick = () => {
 });
 function renderDirector() {
   const cur = (state.scene || {}).name || 'none';
+  if (document.activeElement !== $('optAutopilot')) $('optAutopilot').checked = state.overlay.autopilot !== false;
   document.querySelectorAll('.scbtn').forEach((b) => b.classList.toggle('on', b.dataset.scene === cur));
 }
 // živý náhľad sa načíta až keď záložku otvoríš (šetrí výkon)
