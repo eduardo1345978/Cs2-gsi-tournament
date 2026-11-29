@@ -432,6 +432,48 @@
   #pause .pt { font-size:20px; color:var(--dim); font-weight:600; margin-top:4px; }
   #pause.show { animation: clutchPulse 2s ease-in-out infinite; }
   body.no-multikill #mk { display:none !important; }
+
+  /* =============== PRÉMIOVÉ ANIMÁCIE =============== */
+  /* Jedna "krivka pohybu" pre všetko: rýchly štart, mäkké dobrzdenie (expo-out).
+     Keď všetky prvky používajú rovnakú krivku, celé vysielanie pôsobí jednotne. */
+  :root { --ease: cubic-bezier(.16,1,.3,1); --ease-in: cubic-bezier(.7,0,.84,0); }
+  #top, .side, .pl, .center, #obs, #feed .k, #scene, .stpanel, #winprob, #mk, #duel, #clutch, #pause
+    { will-change: transform, opacity; backface-visibility:hidden; }
+  #top { transition:transform .9s var(--ease); }
+  .center, #freeze, #obs, #winprob, .stpanel { transition-timing-function:var(--ease) !important; transition-duration:.6s !important; }
+  .pl .hpbg { transition:transform .7s var(--ease), background .4s; }
+  #winprob .wct, #winprob .wt { transition:width 1.2s var(--ease); }
+  .strow .bar div { transition:width .9s var(--ease); }
+  /* nástupy s jemným rozmazaním – ako v profi grafike */
+  @keyframes fadeUp { from { opacity:0; transform:translateY(18px); filter:blur(6px); } to { opacity:1; transform:none; filter:none; } }
+  @keyframes inL { from { opacity:0; transform:translateX(-80px); filter:blur(8px); } to { opacity:1; transform:none; filter:none; } }
+  @keyframes inR { from { opacity:0; transform:translateX(80px);  filter:blur(8px); } to { opacity:1; transform:none; filter:none; } }
+  @keyframes popIn { 0% { transform:scale(.4); opacity:0; } 60% { transform:scale(1.08); opacity:1; } 100% { transform:scale(1); } }
+  @keyframes wipe { from { clip-path:inset(0 100% 0 0); } to { clip-path:inset(0 0 0 0); } }
+  @keyframes kin { from { transform:translateX(70px); opacity:0; filter:blur(4px); } to { transform:none; opacity:1; filter:none; } }
+  #feed .k { animation-duration:.55s; animation-timing-function:var(--ease); }
+  #top.show .team.ct, #top.show .team.t, #left .pl.enter, #right .pl.enter, #duel .dp
+    { animation-timing-function:var(--ease) !important; animation-duration:.8s !important; }
+  /* skóre sa "pretočí" ako na tabuli: staré číslo odíde hore, nové príde zdola */
+  .score { overflow:hidden; }
+  .score span.pop { animation: roll .75s var(--ease); }
+  @keyframes roll { 0% { transform:translateY(110%); opacity:0; filter:blur(3px); } 60% { opacity:1; filter:none; } 100% { transform:none; } }
+  .score.flash { animation: scoreFlash .9s var(--ease); }
+  @keyframes scoreFlash { 0% { box-shadow:inset 0 0 0 0 #fff, 0 0 0 0 currentColor; filter:brightness(1.8); } 100% { box-shadow:inset 0 0 0 0 transparent, 0 0 40px -10px transparent; filter:none; } }
+  .team.sweep .shine { animation: sweep 1.1s var(--ease); }
+  /* STINGER – prechod medzi scénami: šikmé pásy v farbách tímov prebehnú cez obraz */
+  #stinger { position:fixed; inset:0; pointer-events:none; z-index:999; overflow:hidden; }
+  #stinger i { position:absolute; top:-20%; bottom:-20%; width:70%; left:-80%; transform:skewX(-18deg); }
+  #stinger i:nth-child(1) { background:var(--ct); }
+  #stinger i:nth-child(2) { background:#0a0b0d; }
+  #stinger i:nth-child(3) { background:var(--t); }
+  #stinger.go i { animation: sting 1.1s var(--ease-in) both; }
+  #stinger.go i:nth-child(2) { animation-delay:.06s; } #stinger.go i:nth-child(3) { animation-delay:.12s; }
+  @keyframes sting { 0% { left:-80%; } 45%,55% { left:15%; } 100% { left:180%; } }
+  #stinger.go i:nth-child(2) { animation-timing-function:cubic-bezier(.65,0,.35,1); }
+  #scene.on { animation: sceneIn .8s var(--ease); }
+  @keyframes sceneIn { from { opacity:0; transform:scale(1.04); filter:blur(10px); } to { opacity:1; transform:none; filter:none; } }
+  @media (prefers-reduced-motion: reduce) { #stinger { display:none; } }
 </style>
 </head>
 <body>
@@ -698,6 +740,7 @@ function renderScorebar(m, live) {
     const el = $(side + 'Score');
     if (lastScore[side] !== null && m[side] !== lastScore[side]) {
       el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); // reštart animácie
+      const box = el.parentElement; box.classList.remove('flash'); void box.offsetWidth; box.classList.add('flash');
       const team = $(side + 'Team');
       team.classList.remove('sweep'); void team.offsetWidth; team.classList.add('sweep');
     }
@@ -1070,8 +1113,21 @@ function renderSpotlight(p, visible) {
 // =============================================================
 //  SCÉNY (réžia): úvod, prestávka, štatistiky, pavúk, tabuľka, výber máp
 // =============================================================
+let lastSceneName = null;
+function stinger() {
+  // Prechodová animácia: pásy zakryjú obraz, scéna sa zmení "pod nimi".
+  let st = $('stinger');
+  if (!st) { st = document.createElement('div'); st.id = 'stinger'; st.innerHTML = '<i></i><i></i><i></i>'; document.body.appendChild(st); }
+  st.classList.remove('go'); void st.offsetWidth; st.classList.add('go');
+}
 function renderScene(live) {
   const sc = state.scene || { name: 'none' };
+  if (lastSceneName !== null && sc.name !== lastSceneName && (sc.name === 'intro' || sc.name === 'break' || lastSceneName === 'intro' || lastSceneName === 'break')) {
+    stinger(); lastSceneName = sc.name;
+    setTimeout(() => renderScene(live), 480); // zmeníme scénu až keď sú pásy cez celý obraz
+    return;
+  }
+  lastSceneName = sc.name;
   const el = $('scene');
   const full = sc.name === 'intro' || sc.name === 'break';
   const on = sc.name !== 'none';
