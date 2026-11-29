@@ -1,0 +1,92 @@
+=====================================
+  TEST - KROK ZA KROKOM
+=====================================
+
+Rob iba jeden krok. Potom dalsi.
+Ked nieco nejde: urob fotku obrazovky
+a posli ju Simonovi.
+
+
+-------------------------------------
+ CAST 1 - ZAPNI PROGRAM
+-------------------------------------
+
+[ ] 1. Dvakrat klikni na:  START.bat
+
+[ ] 2. Otvori sa CIERNE okno.
+       NEZATVARAJ HO. Nechaj ho tak.
+
+[ ] 3. Otvori sa STRANKA v prehliadaci.
+
+[ ] 4. Na stranke klikni na tlacidlo:
+       "Nainstalovat do CS2"
+
+[ ] 5. Ma napisat "Hotovo".
+       Ak napise nieco ine -> fotka -> Simonovi.
+
+
+-------------------------------------
+ CAST 2 - ZAPNI CS2
+-------------------------------------
+
+[ ] 6. Ak je CS2 zapnute: VYPNI HO.
+
+[ ] 7. Zapni CS2.
+
+[ ] 8. Stlac klaves  ~
+       (je vlavo hore, pod Esc)
+       Otvori sa okienko na pisanie.
+
+       Ak sa neotvori:
+       Nastavenia -> Hra -> "Povolit konzolu" -> ANO.
+       Potom znova  ~
+
+[ ] 9. Napis toto a stlac Enter:
+
+          map de_mirage
+
+       Pockaj, kym sa mapa nacita.
+
+[ ] 10. Znova stlac  ~  a napis
+        (kazdy riadok + Enter):
+
+          bot_kick
+          bot_quota 10
+          mp_warmup_end
+
+[ ] 11. Stlac  M  (vyber timu)
+        a klikni na  DIVAK  (oko / Spectate).
+
+
+-------------------------------------
+ CAST 3 - POZRI SA, CI TO IDE
+-------------------------------------
+
+[ ] 12. Prepni sa na stranku (Alt+Tab).
+
+[ ] 13. Pozri krok 2 na stranke:
+        ZELENA bodka = funguje
+        CERVENA bodka = nefunguje -> fotka -> Simonovi
+
+[ ] 14. Klikni hore na "Zivo".
+        Vidis mena botov a skore?  ANO / NIE
+
+[ ] 15. Klikni na "Otvorit overlay"
+        (v Navode, krok 5).
+        Vidis skore hore a hracov dole?  ANO / NIE
+
+[ ] 16. Pockaj, kym boti dohraju par kol.
+        Pise sa vpravo hore, kto koho zabil?  ANO / NIE
+
+
+-------------------------------------
+ HOTOVO
+-------------------------------------
+
+Posli Simonovi:
+  - fotku stranky (krok 14)
+  - fotku overlayu (krok 15)
+  - ANO / NIE z krokov 14, 15, 16
+
+Koniec: v CS2 napis  quit  .
+Cierne okno zavri krizikom.
