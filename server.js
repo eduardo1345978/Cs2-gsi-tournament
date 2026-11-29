@@ -50,7 +50,7 @@ const OVERLAY_DEFAULTS = {
   useTeamColors: false,   // farby tímov namiesto modrej/oranžovej
   autoSwap: true,         // po 12. kole vymeniť strany
   show: { players: true, observed: true, feed: true, economy: true, history: true, roundEnd: true, final: true, title: true,
-          radar: true, duel: true, clutch: true, spotlight: true, seriesDots: true, halftimeStats: true },
+          radar: true, duel: true, clutch: true, spotlight: true, seriesDots: true, halftimeStats: true, winprob: true },
 };
 
 function swapSides() {
@@ -95,6 +95,7 @@ function newLive(map) {
     roundFirstKill: null,           // 'A' alebo 'B' – kto dal v kole prvý kill
     sideA: 'CT',                    // na ktorej strane je teraz tím A
     pendingKills: [],               // killy, ku ktorým ešte neprišla obeť
+    pstats: {},                     // steamid -> {hs, firstKills, clutches, clutchWins, dmg} – pre ocenenia
     // Štatistiky tímov. 'A' = tím, ktorý začal na CT, 'B' = tím, ktorý začal na T
     // (strany sa po polčase vymenia, tímy nie).
     teamStats: { A: newTeamStats(), B: newTeamStats() },
@@ -110,6 +111,10 @@ function newTeamStats() {
 
 // Ktorý tím (A/B) je na danej strane v danom kole. Prvých 12 kôl je A na CT.
 // (roundIndex už netreba – stranu tímu A sledujeme podľa toho, kam hráči naozaj prešli)
+function pstat(id) {
+  return (live.pstats[id] ||= { hs: 0, firstKills: 0, clutches: 0, clutchWins: 0, dmg: 0 });
+}
+
 function slotOf(side) {
   return side === live.sideA ? 'A' : 'B';
 }
@@ -231,6 +236,7 @@ function handleGSI(data) {
         const [id, p] = mine[0];
         live.clutch = { id, name: displayName(id, p.name), side, vs: theirs.length, result: null, at: Date.now() };
         live.teamStats[slotOf(side)].clutches++;
+        if (now.phase === 'live') pstat(id).clutches++;
         addFeed(`${live.clutch.name} je v clutchi 1v${theirs.length}`, side.toLowerCase());
         break;
       }
@@ -255,10 +261,14 @@ function handleGSI(data) {
     if (live.roundFirstKill === ws) live.teamStats[ws].firstKillWins++;
     if (live.clutch && !live.clutch.result) {
       live.clutch.result = live.clutch.side === winner ? 'won' : 'lost';
-      if (live.clutch.result === 'won') live.teamStats[slotOf(live.clutch.side)].clutchesWon++;
+      if (live.clutch.result === 'won') { live.teamStats[slotOf(live.clutch.side)].clutchesWon++; pstat(live.clutch.id).clutchWins++; }
     }
     }
 
+    // damage za kolo (CS2 ho po kole vynuluje, preto ho pripočítame teraz) – pre ADR
+    if (now.phase === 'live' || now.phase === 'gameover') {
+      for (const [id, p] of Object.entries(live.players)) pstat(id).dmg += p.state.round_totaldmg || 0;
+    }
     live.history.push({ winner, reason });
     live.lastRound = { winner, reason, at: Date.now(), clutch: live.clutch };
     addFeed(`Kolo pre ${winner} – ${reason} (${now.ct}:${now.t})`, winner.toLowerCase());
@@ -296,8 +306,8 @@ function detectKills(prev, now) {
     if (killers.includes(k) && counting) {
       const slot = slotOf(k.p.team);
       live.teamStats[slot].kills++;
-      if (k.hs) live.teamStats[slot].hs++;
-      if (!live.roundFirstKill) { live.roundFirstKill = slot; live.teamStats[slot].firstKills++; }
+      if (k.hs) { live.teamStats[slot].hs++; pstat(k.id).hs++; }
+      if (!live.roundFirstKill) { live.roundFirstKill = slot; live.teamStats[slot].firstKills++; pstat(k.id).firstKills++; }
     }
     const vi = victims.findIndex((v) => v.p.team !== k.p.team);
     if (vi < 0 && Date.now() - k.at < 1500) { live.pendingKills.push(k); continue; } // počkáme na ďalšiu správu
@@ -380,6 +390,8 @@ function finalizeMatch() {
     name: p.name,
     team: p.team,
     ...p.stats,
+    ...(live.pstats[steamid] || { hs: 0, firstKills: 0, clutches: 0, clutchWins: 0, dmg: 0 }),
+    rounds: ct + t,
     result: winSide === null ? 'draw' : p.team === winSide ? 'win' : 'loss',
   }));
   if (players.length === 0) return;
@@ -394,7 +406,9 @@ function finalizeMatch() {
     teamStats: live.teamStats,
   });
   recordSeriesResult(name, winSide, ct, t);
+  const advanced = advanceBracket(winSide);
   saveDb();
+  sendDiscord(matchSummary(name, ct, t, winSide, players, advanced));
   addFeed(`🏁 Koniec zápasu ${ct}:${t} – uložené do tabuľky`, 'start');
   console.log(`[turnaj] Uložený zápas ${name} ${ct}:${t}`);
 }
@@ -465,6 +479,7 @@ function computeLeaderboard() {
         steamid: p.steamid, name: displayName(p.steamid, p.name),
         matches: 0, wins: 0, draws: 0, losses: 0,
         kills: 0, deaths: 0, assists: 0, mvps: 0, points: 0,
+        hs: 0, firstKills: 0, clutches: 0, clutchWins: 0, dmg: 0, rounds: 0, bestKills: 0,
       });
       r.matches++;
       if (p.result === 'win') r.wins++;
@@ -473,11 +488,119 @@ function computeLeaderboard() {
       r.points += CONFIG.points[p.result];
       r.kills += p.kills; r.deaths += p.deaths;
       r.assists += p.assists; r.mvps += p.mvps;
+      r.hs += p.hs || 0; r.firstKills += p.firstKills || 0; r.clutches += p.clutches || 0;
+      r.clutchWins += p.clutchWins || 0; r.dmg += p.dmg || 0; r.rounds += p.rounds || 0;
+      r.bestKills = Math.max(r.bestKills, p.kills);
     }
   }
   return Object.values(rows)
-    .map((r) => ({ ...r, kd: r.deaths ? +(r.kills / r.deaths).toFixed(2) : r.kills }))
+    .map((r) => ({ ...r, kd: r.deaths ? +(r.kills / r.deaths).toFixed(2) : r.kills,
+      hsPct: r.kills ? Math.round(r.hs / r.kills * 100) : 0,           // % killov headshotom
+      adr: r.rounds ? Math.round(r.dmg / r.rounds) : 0 }))             // priemerný damage za kolo
     .sort((a, b) => b.points - a.points || b.kd - a.kd || b.kills - a.kills);
+}
+
+// =============================================================
+//  Ocenenia turnaja – kto v čom vyhral
+// =============================================================
+// Slovenčina má tri tvary: 1 kill, 2–4 killy, 5+ killov
+function plural(n, one, few, many) {
+  return `${n} ${n === 1 ? one : n >= 2 && n <= 4 ? few : many}`;
+}
+
+function computeAwards(lb) {
+  const pick = (rows, val, min = () => true) => {
+    const ok = rows.filter(min);
+    if (!ok.length) return null;
+    const best = ok.reduce((a, b) => (val(b) > val(a) ? b : a));
+    return val(best) > 0 ? best : null;
+  };
+  const enough = (r) => r.kills >= 5; // pri percentách nech nevyhrá niekto s 1 killom
+  const list = [
+    ['mvp', 'MVP turnaja', pick(lb, (r) => r.points * 1000 + r.kd * 100 + r.kills), (r) => `${r.points} b., K/D ${r.kd}`],
+    ['hs', 'Kráľ headshotov', pick(lb, (r) => r.hsPct, enough), (r) => `${r.hsPct} % HS`],
+    ['clutch', 'Majster clutchov', pick(lb, (r) => r.clutchWins), (r) => `${r.clutchWins} z ${r.clutches}`],
+    ['entry', 'Kráľ prvých killov', pick(lb, (r) => r.firstKills), (r) => plural(r.firstKills, 'prvý kill', 'prvé killy', 'prvých killov')],
+    ['adr', 'Najvyššie ADR', pick(lb, (r) => r.adr, (r) => r.rounds >= 5), (r) => `${r.adr} ADR`],
+    ['frag', 'Najviac killov v zápase', pick(lb, (r) => r.bestKills), (r) => plural(r.bestKills, 'kill', 'killy', 'killov')],
+  ];
+  return list.filter(([, , r]) => r).map(([key, title, r, val]) => ({ key, title, name: r.name, steamid: r.steamid, value: val(r) }));
+}
+
+// =============================================================
+//  Pavúk sa posúva sám: po zápase (alebo po celej sérii) víťaz postúpi
+// =============================================================
+function advanceBracket(winSide) {
+  const b = db.bracket, o = db.overlay || {};
+  if (!b || !winSide) return null;
+  const team = (id) => (db.teams || []).find((t) => t.id === id);
+  const ct = team(o.ctTeam), t = team(o.tTeam);
+  if (!ct || !t) return null;
+  let winner = (winSide === 'CT' ? ct : t).name;
+  // pri sérii postúpi až ten, kto vyhral dosť máp
+  const s = db.series;
+  if (s && [s.teamA, s.teamB].includes(ct.id) && [s.teamA, s.teamB].includes(t.id) && s.bestOf > 1) {
+    const sc = seriesScore(s), need = Math.ceil(s.bestOf / 2);
+    if (sc.A < need && sc.B < need) return null;
+    winner = team(sc.A >= need ? s.teamA : s.teamB).name;
+  }
+  const same = (x, y) => String(x || '').trim().toLowerCase() === String(y || '').trim().toLowerCase();
+  for (let r = 0; r < b.rounds.length; r++) {
+    for (let i = 0; i < b.rounds[r].length; i++) {
+      const m = b.rounds[r][i];
+      const pair = (same(m.a, ct.name) && same(m.b, t.name)) || (same(m.a, t.name) && same(m.b, ct.name));
+      if (pair && !m.winner) {
+        setWinner(b, r, i, same(m.a, winner) ? m.a : m.b);
+        addFeed(`${winner} postupuje v pavúkovi`, 'start');
+        return winner;
+      }
+    }
+  }
+  return null;
+}
+
+// =============================================================
+//  Discord: výsledok zápasu do kanála (cez webhook)
+// =============================================================
+//  Webhook = tajná adresa, na ktorú keď pošleš správu, objaví sa v kanáli.
+//  Vytvoríš ho v Discorde: nastavenia kanála -> Integrácie -> Webhooky.
+function validWebhook(url) {
+  return /^https:\/\/(discord\.com|discordapp\.com|ptb\.discord\.com|canary\.discord\.com)\/api\/webhooks\/\d+\/[\w-]+$/.test(url)
+    || (process.env.DISCORD_TEST === '1' && /^http:\/\/127\.0\.0\.1:\d+\//.test(url)); // iba pre test-gsi.js
+}
+
+function matchSummary(map, ct, t, winSide, players, advanced) {
+  const o = db.overlay || {};
+  const name = (side) => {
+    const tm = (db.teams || []).find((x) => x.id === (side === 'CT' ? o.ctTeam : o.tTeam));
+    return (tm && tm.name) || (side === 'CT' ? o.ctName : o.tName) || side;
+  };
+  const mvp = [...players].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths)[0];
+  const lines = ['CT', 'T'].map((side) => `**${name(side)}**: ` + players.filter((p) => p.team === side)
+    .sort((a, b) => b.kills - a.kills).map((p) => `${displayName(p.steamid, p.name)} ${p.kills}/${p.deaths}`).join(', '));
+  return {
+    title: winSide ? `🏆 ${name(winSide)} vyhrali ${Math.max(ct, t)}:${Math.min(ct, t)}` : `Remíza ${ct}:${t}`,
+    description: `${name('CT')} vs ${name('T')} na **${map.replace(/^de_/, '')}**` +
+      (mvp ? `\nMVP: **${displayName(mvp.steamid, mvp.name)}** (${mvp.kills} killov)` : '') +
+      (advanced ? `\n➡️ ${advanced} postupuje v pavúkovi` : '') + '\n\n' + lines.join('\n'),
+    color: winSide === 'CT' ? 0x5b9ef0 : winSide === 'T' ? 0xf0a73a : 0x888888,
+  };
+}
+
+let lastDiscord = { ok: null, at: 0, error: '' };
+async function sendDiscord(embed) {
+  const url = (db.settings || {}).discordWebhook;
+  if (!url || !validWebhook(url)) return false;
+  try {
+    const title = (db.overlay || {}).title;
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: title || 'CS2 turnaj', embeds: [embed] }) });
+    lastDiscord = { ok: res.ok, at: Date.now(), error: res.ok ? '' : `Discord odpovedal ${res.status}` };
+  } catch (e) {
+    lastDiscord = { ok: false, at: Date.now(), error: 'Discord sa nedá zastihnúť (internet?)' };
+  }
+  broadcast();
+  return lastDiscord.ok;
 }
 
 // =============================================================
@@ -667,6 +790,9 @@ function fullState() {
   return {
     live,
     leaderboard: computeLeaderboard(),
+    awards: computeAwards(computeLeaderboard()),
+    // webhook je tajný – prehliadaču povieme iba, či je nastavený
+    discord: { set: !!((db.settings || {}).discordWebhook), ...lastDiscord },
     matches: [...db.matches].reverse(),
     // obrázky neposielame v každej správe – iba odkaz, prehliadač si ich stiahne raz
     players: Object.fromEntries(Object.entries(db.players).map(([id, p]) =>
@@ -818,7 +944,7 @@ const api = {
   },
   // ---- Réžia: čo práve ukazuje overlay cez celú obrazovku ----
   'POST /api/scene': (b) => {
-    const names = ['none', 'intro', 'break', 'stats', 'bracket', 'leaderboard', 'veto'];
+    const names = ['none', 'intro', 'break', 'stats', 'bracket', 'leaderboard', 'veto', 'awards'];
     db.scene = {
       name: names.includes(b.name) ? b.name : 'none',
       // odpočet: o koľko minút sa začína (pre úvod a prestávku)
@@ -837,6 +963,14 @@ const api = {
     const map = String(b.map);
     if (['A', 'B'].includes(b.winner)) db.series.results[map] = { winner: b.winner, score: String(b.score || '') };
     else delete db.series.results[map];
+  },
+
+  // ---- Discord ----
+  'POST /api/discord': (b) => {
+    db.settings = db.settings || {};
+    const url = String(b.url || '').trim();
+    if (!url) delete db.settings.discordWebhook;
+    else if (validWebhook(url)) db.settings.discordWebhook = url;
   },
 
   // ---- Fotka hráča (pre ukážku hráča v overlayi) ----
@@ -874,7 +1008,7 @@ const api = {
 
   'POST /api/bracket/delete': () => { db.bracket = null; },
   'POST /api/reset': (b) => {
-    if (b.confirm === 'RESET') db = { players: db.players, matches: [], bracket: null, overlay: db.overlay, teams: db.teams };
+    if (b.confirm === 'RESET') db = { players: db.players, matches: [], bracket: null, overlay: db.overlay, teams: db.teams, admin: db.admin, settings: db.settings };
   },
 };
 
@@ -954,6 +1088,12 @@ const server = http.createServer(async (req, res) => {
       if (!m) return sendJson(res, 404, { error: 'not found' });
       res.writeHead(200, { 'Content-Type': m[1], 'Cache-Control': 'max-age=86400' });
       return res.end(Buffer.from(m[2], 'base64'));
+    }
+
+    if (route === 'POST /api/discord/test') {
+      if (!isAdmin(req)) return sendJson(res, 401, { error: 'admin password required' });
+      const ok = await sendDiscord({ title: '✅ Test', description: 'CS2 turnaj je prepojený s týmto kanálom. Výsledky zápasov sa sem budú posielať samé.', color: 0xd9c7a3 });
+      return sendJson(res, 200, { ok, error: lastDiscord.error });
     }
 
     if (route === 'GET /api/info') return sendJson(res, 200, { ips: localIps(), port: CONFIG.port, platform: process.platform });

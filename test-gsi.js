@@ -94,7 +94,13 @@ async function test(name, fn) {
 }
 
 (async () => {
-  const srv = spawn(process.execPath, [path.join(__dirname, 'server.js')], { env: { ...process.env, PORT, DATA_FILE: DATA }, stdio: 'ignore' });
+  // falošný Discord: zachytí, čo by program poslal do kanála
+  const http = require('http');
+  const discordGot = [];
+  const fakeDiscord = http.createServer((req, res) => {
+    let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => { discordGot.push(JSON.parse(b)); res.writeHead(204); res.end(); });
+  }).listen(3997);
+  const srv = spawn(process.execPath, [path.join(__dirname, 'server.js')], { env: { ...process.env, PORT, DATA_FILE: DATA, DISCORD_TEST: '1' }, stdio: 'ignore' });
   await sleep(700);
   try {
     await post('/api/teams/save', { id: 'a', name: 'Tím A' });
@@ -159,6 +165,7 @@ async function test(name, fn) {
     });
 
     await test('Výhra kola bombou: správny dôvod a vyhratý clutch', async () => {
+      P[CT_IDS[0]].state.round_totaldmg = 287;
       round = { phase: 'live', bomb: 'defused' }; await send();
       await winRound('CT', 'defused');
       const s = await state();
@@ -201,6 +208,16 @@ async function test(name, fn) {
       assert.strictEqual(s.live.history.length, 0, 'história kôl mala začať odznova');
     });
 
+    await test('Discord: neplatnú adresu webhooku server neuloží', async () => {
+      await post('/api/discord', { url: 'https://zly-web.sk/api/webhooks/1/x' });
+      assert.strictEqual((await state()).discord.set, false);
+    });
+    await post('/api/discord', { url: 'http://127.0.0.1:3997/hook' });
+    await post('/api/bracket/create', { participants: ['Tím A', 'Tím B'] });
+    // po reštarte hrá Tím B na CT (po polčase sa vymenili): headshot a damage pre štatistiky hráča
+    round = { phase: 'live' }; await send();
+    kill(CT_IDS[0], T_IDS[0], true); P[CT_IDS[0]].state.round_totaldmg = 100; await send();
+
     await test('Koniec zápasu sa uloží iba raz', async () => {
       map.team_ct.score = 13; map.team_t.score = 7; map.round = 20; map.phase = 'gameover';
       for (let i = 0; i < 5; i++) await send();
@@ -236,12 +253,42 @@ async function test(name, fn) {
       });
     } else results.push(['--  ', 'Testy hesla preskočené (počítač nemá sieťovú adresu)']);
 
+    await test('Zápas uloží osobné štatistiky (headshoty, damage) pre HS % a ADR', async () => {
+      const s = await state();
+      const me = s.matches[0].players.find((p) => p.steamid === CT_IDS[0]);
+      assert.ok(me.hs >= 1, `headshoty: ${me.hs}`);
+      assert.strictEqual(me.rounds, 20);
+      const row = s.leaderboard.find((r) => r.steamid === CT_IDS[0]);
+      assert.ok(row.hsPct > 0 && row.adr > 0, `HS% ${row.hsPct}, ADR ${row.adr}`);
+    });
+    await test('Ocenenia turnaja sa vypočítajú', async () => {
+      const s = await state();
+      assert.ok(s.awards.find((a) => a.key === 'mvp'), 'chýba MVP');
+      assert.ok(s.awards.length >= 3, `iba ${s.awards.length} ocenení`);
+    });
+    await test('Pavúk: víťaz zápasu postúpil sám', async () => {
+      const s = await state();
+      assert.strictEqual(s.bracket.rounds[0][0].winner, 'Tím B');
+    });
+    await test('Discord dostal výsledok zápasu (a iba raz)', async () => {
+      await sleep(300);
+      assert.strictEqual(discordGot.length, 1, `správ: ${discordGot.length}`);
+      const e = discordGot[0].embeds[0];
+      assert.ok(e.title.includes('Tím B') && e.title.includes('13:7'), e.title);
+      assert.ok(e.description.includes('postupuje'), 'chýba info o postupe v pavúkovi');
+    });
+    await test('Webhook sa neposiela do prehliadača', async () => {
+      const txt = await (await fetch(URL + '/api/state')).text();
+      assert.ok(!txt.includes('3997/hook'));
+    });
+
     await test('Meno s HTML znakmi sa uloží presne (o bezpečné zobrazenie sa stará web)', async () => {
       const s = await state();
       assert.strictEqual(s.players[CT_IDS[4]].name, '<b>Tomáš&"');
     });
   } finally {
     srv.kill();
+    fakeDiscord.close();
     try { fs.unlinkSync(DATA); } catch {}
   }
   console.log('');

@@ -259,6 +259,19 @@
       </div>
     </div>
 
+    <div class="card">
+      <h3>Výsledky na Discord</h3>
+      <p class="muted" style="margin-top:0">Po každom zápase pošle program výsledok, MVP a štatistiky do vášho Discord kanála.
+        Webhook vytvoríš v Discorde: nastavenia kanála → <b>Integrácie</b> → <b>Webhooky</b> → <b>Nový webhook</b> → <b>Kopírovať URL webhooku</b>.</p>
+      <div class="row">
+        <input id="dcUrl" placeholder="https://discord.com/api/webhooks/…" style="flex:1;min-width:280px" autocomplete="off">
+        <button class="btn" onclick="saveDiscord()">Uložiť</button>
+        <button class="btn gray" onclick="testDiscord()">Poslať testovaciu správu</button>
+        <button class="btn gray" onclick="post('/api/discord', { url: '' }).then(() => toast('Discord je odpojený'))">Odpojiť</button>
+      </div>
+      <p class="muted" id="dcStatus"></p>
+    </div>
+
     <div class="card" id="adminCard">
       <h3>Ovládanie z iného zariadenia</h3>
       <p class="muted" style="margin-top:0">Na tomto počítači môžeš všetko bez hesla. Ak chceš turnaj ovládať napríklad z mobilu
@@ -297,6 +310,7 @@
         <button class="scbtn" data-scene="veto"><b>Výber máp</b><span>Bany a picky zo záložky Séria</span></button>
         <button class="scbtn" data-scene="bracket"><b>Pavúk</b><span>Kto s kým hrá a kto postúpil</span></button>
         <button class="scbtn" data-scene="leaderboard"><b>Tabuľka hráčov</b><span>Top 10 hráčov turnaja</span></button>
+        <button class="scbtn" data-scene="awards"><b>Ocenenia</b><span>MVP, kráľ headshotov, majster clutchov a ďalšie</span></button>
       </div>
       <div class="row">
         <label>Odpočet (minúty) pre úvod a prestávku<br><input id="scMin" type="number" min="0" max="180" value="5" style="width:110px"></label>
@@ -343,7 +357,7 @@ Train</textarea></label>
   <!-- TABUĽKA -->
   <section id="table">
     <div class="card"><table id="leaderboard"></table>
-      <p class="muted">Body: výhra 3, remíza 1. Pri rovnosti rozhoduje K/D.</p></div>
+      <p class="muted">Body: výhra 3, remíza 1. Pri rovnosti rozhoduje K/D. HS % = koľko killov bolo headshotom, ADR = priemerný damage za kolo.</p></div>
   </section>
 
   <!-- ZÁPASY -->
@@ -362,7 +376,7 @@ Train</textarea></label>
       </div>
     </div>
     <div class="card"><div id="bracketView" class="bracket"></div>
-      <p class="muted">Klikni na meno víťaza – postúpi do ďalšieho kola.</p></div>
+      <p class="muted">Klikni na meno víťaza – postúpi do ďalšieho kola. Ak sa mená v pavúkovi zhodujú s tímami zo záložky Tímy, víťaz zápasu (alebo celej série) postúpi sám.</p></div>
   </section>
 
   <!-- TÍMY -->
@@ -518,7 +532,7 @@ function nameOf(steamid, fallback) {
 }
 
 function render() {
-  renderTeams(); renderLook(); renderGuide(); renderDirector(); renderSeries(); renderUploads(); renderLive(); renderTable(); renderMatches(); renderBracket(); renderPlayers();
+  renderDiscord(); renderTeams(); renderLook(); renderGuide(); renderDirector(); renderSeries(); renderUploads(); renderLive(); renderTable(); renderMatches(); renderBracket(); renderPlayers();
   if (!overlayFormFilled) { // formulár vyplníme len raz, aby sa ti neprepisoval pri písaní
     overlayFormFilled = true;
     $('ovTitle').value = state.overlay.title || '';
@@ -561,12 +575,12 @@ function renderLive() {
 function renderTable() {
   const lb = state.leaderboard;
   $('leaderboard').innerHTML = `<tr><th>#</th><th>Hráč</th><th>Zápasy</th><th>V</th><th>R</th><th>P</th>
-    <th>Killy</th><th>Smrti</th><th>Asist.</th><th>K/D</th><th>MVP</th><th>Body</th></tr>` +
+    <th>Killy</th><th>Smrti</th><th>Asist.</th><th>K/D</th><th>HS %</th><th>ADR</th><th>MVP</th><th>Body</th></tr>` +
     (lb.length ? lb.map((r, i) => `<tr><td>${i + 1}</td><td><b>${esc(r.name)}</b></td><td>${r.matches}</td>
       <td class="win">${r.wins}</td><td>${r.draws}</td><td class="loss">${r.losses}</td>
-      <td>${r.kills}</td><td>${r.deaths}</td><td>${r.assists}</td><td>${r.kd}</td><td>${r.mvps}</td>
+      <td>${r.kills}</td><td>${r.deaths}</td><td>${r.assists}</td><td>${r.kd}</td><td>${r.hsPct}</td><td>${r.adr}</td><td>${r.mvps}</td>
       <td><b>${r.points}</b></td></tr>`).join('')
-      : '<tr><td colspan="12" class="muted">Zatiaľ žiadny dohraný zápas.</td></tr>');
+      : '<tr><td colspan="14" class="muted">Zatiaľ žiadny dohraný zápas.</td></tr>');
 }
 
 function renderMatches() {
@@ -746,7 +760,7 @@ const SHOW_LABELS = { players: 'Hráči po stranách', observed: 'Karta sledovan
   economy: 'Peniaze tímov pri nákupe', history: 'Priebeh kôl (štvorčeky)', roundEnd: 'Panel „vyhrali kolo“',
   final: 'Výsledky na konci zápasu', title: 'Názov turnaja pod skóre', radar: 'Radar (minimapa)',
   duel: 'Panel 1 na 1', clutch: 'Upozornenie na clutch', spotlight: 'Ukážka hráča pri prepnutí kamery',
-  seriesDots: 'Kosoštvorčeky série pri skóre', halftimeStats: 'Štatistiky tímov v polčase' };
+  seriesDots: 'Kosoštvorčeky série pri skóre', halftimeStats: 'Štatistiky tímov v polčase', winprob: 'Šanca na výhru kola' };
 let lookFilled = false;
 
 function renderLook() {
@@ -900,6 +914,24 @@ function loadPhoto(input) {
     URL.revokeObjectURL(img.src);
   };
   img.src = URL.createObjectURL(file);
+}
+
+// ---------- Discord ----------
+async function saveDiscord() {
+  const url = $('dcUrl').value.trim();
+  if (!/^https:\/\/(\w+\.)?discord(app)?\.com\/api\/webhooks\//.test(url)) { toast('To nie je adresa Discord webhooku'); return; }
+  await post('/api/discord', { url });
+  $('dcUrl').value = '';
+  toast('Discord je prepojený');
+}
+async function testDiscord() {
+  const r = await (await post('/api/discord/test')).json().catch(() => ({}));
+  toast(r.ok ? 'Testovacia správa je v Discorde' : (r.error || 'Najprv ulož adresu webhooku'));
+}
+function renderDiscord() {
+  const d = state.discord || {};
+  $('dcStatus').textContent = !d.set ? 'Discord nie je prepojený.'
+    : d.ok === false ? `Prepojený, ale posledná správa neprešla: ${d.error}` : 'Discord je prepojený. Výsledky sa budú posielať samé.';
 }
 
 // ---------- Admin heslo ----------
