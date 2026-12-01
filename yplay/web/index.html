@@ -439,6 +439,7 @@ function quick(key, kind){
 // =====================================================================
 function render(){
   if (!S) return;
+  S.ready = S.ready || []; S.maps = S.maps || []; S.modes = S.modes || []; // ochrana pred neúplnými dátami
   if (!dragging) renderSimple();
   $("#mapName").textContent = S.map || "—";
   if (S.tournamentPort) {
