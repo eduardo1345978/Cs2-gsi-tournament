@@ -205,6 +205,7 @@
     <button data-tab="look">Vzhľad</button>
     <button data-tab="players">Hráči</button>
   </nav>
+  <a id="yplayBtn" class="langbtn" target="_blank" title="Fun módy a lobby (Yplay)" style="text-decoration:none">🎉 Yplay</a>
   <button id="modeBtn" class="langbtn" onclick="toggleMode()">Pokročilé</button>
   <button id="langBtn" class="langbtn" onclick="switchLang()" title="Jazyk / Language">EN</button>
   <div id="status">● Odpojené od servera</div>
@@ -739,6 +740,9 @@ function toast(msg) {
 }
 
 // ---------- Prepnutie záložky z kódu ----------
+// odkaz na Yplay (fun módy + lobby) – beží na tom istom počítači na porte 8095
+document.getElementById('yplayBtn').href = `${location.protocol}//${location.hostname}:8095/`;
+
 function openTab(name) { document.querySelector(`nav button[data-tab="${name}"]`).click(); return false; }
 
 // ---------- Tímy ----------

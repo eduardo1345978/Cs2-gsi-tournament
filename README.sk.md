@@ -171,3 +171,10 @@ V priečinku `server` sú `SERVER.bat`, ktorý server stiahne, nastaví a spust�
 - **Ekonomika tímov v overlayi:** spočítaj `state.equip_value` všetkých hráčov tímu.
 - **Zvuky v overlayi:** prehraj zvuk pri clutchi alebo pri položení bomby (`new Audio('zvuk.mp3').play()`).
 - **Prepojenie pavúka so zápasom:** po `gameover` automaticky nastav víťaza v pavúkovi podľa mien tímov.
+
+## 🎉 Yplay – fun módy a lobby
+
+Na tom istom serveri beží aj **Yplay** (zložka `yplay/`): fun módy ako na Xplay (wallhack, aimbot, obor, gaslight…),
+lobby s tímami a tlačidlom HRAŤ a tajné nerfy. `server/SERVER.bat` ho nainštaluje sám.
+Panel: `http://localhost:8095` (heslo = admin heslo), lobby pre kamarátov: `http://IP:8095/join`.
+V turnajovom paneli je hore tlačidlo **🎉 Yplay**. Viac v [yplay/README.md](yplay/README.md).

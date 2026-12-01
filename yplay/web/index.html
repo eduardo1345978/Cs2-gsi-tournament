@@ -1,0 +1,874 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yplay panel</title>
+<style>
+  :root{
+    --bg:#0b0d12; --panel:#12151d; --panel2:#181c26; --line:#252a37; --text:#e6e8ef; --dim:#8a90a2;
+    --accent:#ffb02e; --accent2:#ff6a3d; --t:#ff9a3c; --ct:#4ea3ff; --ok:#3ddc84; --bad:#ff4d5e; --secret:#b98cff;
+    --r:12px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+    font:14px/1.4 "Segoe UI",system-ui,-apple-system,sans-serif}
+  body{background:radial-gradient(1200px 600px at 10% -10%,#1d1a12 0,transparent 60%),
+                  radial-gradient(900px 500px at 110% 0,#121a28 0,transparent 55%),var(--bg)}
+  button,select,input{font:inherit;color:inherit}
+  button{cursor:pointer;border:1px solid var(--line);background:var(--panel2);border-radius:9px;padding:7px 12px;
+    transition:background .15s,border-color .15s,transform .05s}
+  button:hover{border-color:#3a4155;background:#1f2431}
+  button:active{transform:translateY(1px)}
+  button.primary{background:linear-gradient(180deg,var(--accent),#e8901a);color:#1a1205;border:none;font-weight:600}
+  button.primary:hover{filter:brightness(1.08)}
+  button.danger{border-color:#4a2028;color:#ff8a95}
+  button.ghost{background:transparent}
+  button.on{border-color:var(--accent);color:var(--accent);background:#2a2214}
+  select,input[type=number],input[type=password],input[type=text]{background:#0e1118;border:1px solid var(--line);
+    border-radius:8px;padding:7px 9px;outline:none}
+  select:focus,input:focus{border-color:var(--accent)}
+  input[type=range]{width:100%;accent-color:var(--accent)}
+  h2{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:0 0 10px;font-weight:600}
+
+  /* ---------- login ---------- */
+  #login{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;z-index:10;background:var(--bg)}
+  #login .box{width:340px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:28px;
+    box-shadow:0 0 60px rgba(255,176,46,.08)}
+  #login .logo{font-size:28px;font-weight:800;margin-bottom:4px}
+  #login .logo span{color:var(--accent)}
+  #login input{width:100%;margin:16px 0 12px}
+  #login button{width:100%}
+  #loginErr{color:var(--bad);min-height:20px;margin-top:8px;font-size:13px}
+
+  /* ---------- layout ---------- */
+  header{display:flex;align-items:center;gap:14px;padding:12px 18px;border-bottom:1px solid var(--line);
+    background:rgba(11,13,18,.85);backdrop-filter:blur(8px);position:sticky;top:0;z-index:5}
+  header .logo{font-weight:800;font-size:18px}
+  header .logo span{color:var(--accent)}
+  header .meta{color:var(--dim);font-size:13px;display:flex;gap:12px;align-items:center}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block;box-shadow:0 0 8px var(--ok)}
+  .dot.off{background:var(--bad);box-shadow:0 0 8px var(--bad)}
+  header .spacer{flex:1}
+  header .actions{display:flex;gap:8px;flex-wrap:wrap}
+  main{display:grid;grid-template-columns:300px 1fr 340px;gap:14px;padding:14px 18px;align-items:start}
+  @media (max-width:1150px){main{grid-template-columns:1fr}}
+  @media (max-width:700px){
+    header{flex-wrap:wrap;padding:10px 12px} header .actions button{padding:6px 9px;font-size:13px}
+    main{padding:10px;gap:10px} .mods{grid-template-columns:1fr}
+    .target .seg{flex-wrap:wrap} .glob{flex-wrap:wrap}
+  }
+  button,.player,.switch{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px}
+
+  /* ---------- players ---------- */
+  .team{margin-bottom:14px}
+  .team-h{display:flex;align-items:center;gap:8px;font-weight:700;font-size:12px;letter-spacing:.06em;margin:4px 0 8px}
+  .team-h.t{color:var(--t)} .team-h.ct{color:var(--ct)} .team-h.s{color:var(--dim)}
+  .player{border:1px solid var(--line);border-radius:10px;padding:9px 10px;margin-bottom:7px;background:var(--panel2);
+    cursor:pointer;transition:border-color .15s, box-shadow .15s;position:relative}
+  .player:hover{border-color:#3a4155}
+  .player.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset,0 0 18px rgba(255,176,46,.12)}
+  .player.dead{opacity:.55}
+  .p-top{display:flex;align-items:center;gap:8px}
+  .p-name{font-weight:600;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .p-kd{color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums}
+  .hp{height:4px;border-radius:3px;background:#262b38;margin:7px 0 6px;overflow:hidden}
+  .hp>i{display:block;height:100%;background:linear-gradient(90deg,#3ddc84,#a8ee5a);transition:width .3s}
+  .chips{display:flex;flex-wrap:wrap;gap:4px}
+  .chip{font-size:11px;padding:2px 6px;border-radius:20px;background:#222736;border:1px solid #2d3343;white-space:nowrap}
+  .chip.secret{border-color:#4b3a6e;color:var(--secret);background:#1d1828}
+  .p-quick{display:none;gap:5px;margin-top:8px;flex-wrap:wrap}
+  .player.sel .p-quick{display:flex}
+  .p-quick button{padding:4px 8px;font-size:12px}
+  .badge{font-size:10px;padding:1px 6px;border-radius:10px;font-weight:700}
+  .badge.down{background:#3a1d22;color:#ff8a95} .badge.up{background:#16321f;color:#7ff0a8}
+  .badge.bot{background:#222736;color:var(--dim)}
+  .empty{color:var(--dim);font-size:13px;padding:10px 0}
+
+  /* ---------- target bar ---------- */
+  .target{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+  .target .seg,.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .seg button{border:none;border-radius:0;background:transparent;padding:7px 12px}
+  .seg button.on{background:#2a2214;color:var(--accent)}
+  .target label{display:flex;align-items:center;gap:6px;color:var(--dim);cursor:pointer;user-select:none}
+  .target input[type=number]{width:60px}
+  .secretToggle.on{color:var(--secret)}
+
+  /* ---------- presets ---------- */
+  .presets{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+  .presets button{font-size:13px}
+
+  /* ---------- tabs + mods ---------- */
+  .tabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:12px;border-bottom:1px solid var(--line);padding-bottom:10px}
+  .tabs button{background:transparent;border-color:transparent}
+  .cnt{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:var(--accent);color:#1a1205;font-size:11px;font-weight:700;margin-left:4px}
+  .tabs button.on{background:#2a2214;border-color:#4a3a1a;color:var(--accent)}
+  .mods{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+  .mod{border:1px solid var(--line);border-radius:11px;padding:12px;background:var(--panel2);display:flex;flex-direction:column;gap:8px;
+    transition:border-color .15s, transform .15s}
+  .mod:hover{border-color:#3a4155;transform:translateY(-1px)}
+  .mod-h{display:flex;align-items:center;gap:8px;font-weight:700}
+  .mod-h .ic{font-size:20px;width:28px;text-align:center}
+  .mod p{margin:0;color:var(--dim);font-size:12.5px;flex:1}
+  .mod .val{display:flex;align-items:center;gap:8px}
+  .mod .val output{min-width:96px;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums;color:var(--accent);font-weight:600;font-size:13px}
+  .mod .add{align-self:flex-end}
+
+  /* ---------- rules ---------- */
+  .rule{border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px;background:var(--panel2)}
+  .rule.disabled{opacity:.45}
+  .rule.chaos{border-color:#2c3d55}
+  .rule-h{display:flex;align-items:center;gap:8px}
+  .rule-h .nm{font-weight:600;flex:1}
+  .rule-h button{padding:3px 8px;font-size:12px}
+  .rule .who{color:var(--dim);font-size:12px;margin:4px 0 2px}
+  .rule .who .s{color:var(--secret)}
+  .rule .val{display:flex;gap:8px;align-items:center}
+  .rule .val output{min-width:80px;white-space:nowrap;text-align:right;color:var(--accent);font-size:12px}
+
+  /* ---------- server ---------- */
+  .glob{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+  .glob:last-child{border-bottom:none}
+  .glob .txt{flex:1}
+  .glob .txt b{display:block}
+  .glob .txt small{color:var(--dim)}
+  .switch{width:42px;height:24px;border-radius:20px;background:#2a2f3d;position:relative;cursor:pointer;flex:none;transition:background .2s;border:none;padding:0}
+  .switch::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#cfd3de;transition:left .2s}
+  .switch.on{background:var(--accent)} .switch.on::after{left:21px;background:#1a1205}
+  .glob input[type=range]{width:110px}
+
+  /* ---------- jednoduchý režim ---------- */
+  #simple{padding:16px 18px;max-width:1100px;margin:0 auto}
+  .s-h{font-size:15px;font-weight:700;margin:18px 0 10px;color:var(--dim)}
+  .s-h b{color:var(--text)}
+  .who-row{display:flex;flex-wrap:wrap;gap:8px}
+  .who{padding:12px 18px;border-radius:14px;border:2px solid var(--line);background:var(--panel2);font-size:16px;font-weight:600;cursor:pointer}
+  .who.t{border-color:#4a3420} .who.ct{border-color:#1f3550}
+  .who.on{border-color:var(--accent);background:#2a2214;color:var(--accent);box-shadow:0 0 20px rgba(255,176,46,.15)}
+  .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+  .tile{min-height:120px;border-radius:16px;border:2px solid var(--line);background:var(--panel2);display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:6px;cursor:pointer;font-weight:700;font-size:14px;text-align:center;padding:8px;
+    transition:transform .1s,border-color .15s,background .15s,box-shadow .15s;user-select:none}
+  .tile .e{font-size:34px;line-height:1}
+  .tslider{width:90%;margin:2px 0 0;accent-color:var(--secret)}
+  .tile .tval{color:var(--secret)}
+  .tile small{font-weight:400;color:var(--dim);font-size:11px}
+  .tile:hover{border-color:#3a4155} .tile:active{transform:scale(.96)}
+  .tile.on{border-color:var(--accent);background:linear-gradient(180deg,#2e2512,#1d1a12);box-shadow:0 0 24px rgba(255,176,46,.18)}
+  .tile.on small{color:var(--accent)}
+  .tile.secret.on{border-color:var(--secret);background:linear-gradient(180deg,#261d36,#18141f);box-shadow:0 0 24px rgba(185,140,255,.18)}
+  .tile.secret.on small{color:var(--secret)}
+  .wrow{display:flex;flex-wrap:wrap;gap:8px}
+  .wbtn{padding:12px 16px;border-radius:12px;font-size:15px}
+  .lobby{border:2px solid var(--line);border-radius:16px;padding:14px 16px;background:var(--panel);display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .lobby.on{border-color:#2f6b45;background:linear-gradient(180deg,#132219,#10161a)}
+  .lobby .lt{font-weight:800;font-size:17px;flex:1;min-width:200px}
+  .lobby .lt small{display:block;font-weight:400;color:var(--dim);font-size:12px}
+  .lobby .rp{display:flex;flex-wrap:wrap;gap:6px;width:100%}
+  .lobby .rp span{padding:5px 10px;border-radius:10px;background:#1b212b;font-size:13px}
+  .lobby .rp span.ok{background:#173a26;color:#7ff0a8}
+  .lhead{display:flex;flex-wrap:wrap;gap:10px;align-items:center;width:100%}
+  .lset{display:flex;flex-wrap:wrap;gap:8px;align-items:center;width:100%;padding-top:10px;border-top:1px solid var(--line)}
+  .lset label{display:flex;align-items:center;gap:6px;color:var(--dim)}
+  .lteams{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;width:100%}
+  @media(max-width:700px){.lteams{grid-template-columns:1fr}}
+  .lcol{background:#0e1118;border:1px solid var(--line);border-radius:12px;padding:10px}
+  .lcol b{display:block;margin-bottom:6px;color:var(--dim);font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+  .lp{display:flex;align-items:center;gap:6px;padding:5px 0}
+  .lp span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .lp button{padding:3px 7px;font-size:12px}
+  .tlink{padding:7px 12px;border:1px solid var(--line);border-radius:9px;color:var(--text);text-decoration:none;background:var(--panel2)}
+  .tlink:hover{border-color:var(--accent)}
+  .modeSw{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:13px}
+  .big-off{margin-top:22px;width:100%;padding:14px;font-size:16px;border-radius:14px}
+  #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(30px);opacity:0;background:#1f2431;
+    border:1px solid var(--line);padding:10px 16px;border-radius:10px;transition:all .25s;z-index:20;pointer-events:none}
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .warn{background:#3a1d22;border:1px solid #5c2a33;color:#ffb3ba;padding:8px 12px;border-radius:10px;margin-bottom:12px;display:none}
+</style>
+</head>
+<body>
+
+<div id="login">
+  <div class="box">
+    <div class="logo">Y<span>PLAY</span></div>
+    <div style="color:var(--dim)">Zadaj heslo panela. Nájdeš ho v konzole servera alebo v configu.</div>
+    <input id="pw" type="password" placeholder="heslo" autofocus>
+    <button class="primary" id="loginBtn">Vstúpiť</button>
+    <div id="loginErr"></div>
+  </div>
+</div>
+
+<header>
+  <div class="logo">Y<span>PLAY</span></div>
+  <div class="meta"><span class="dot" id="conn"></span><span id="mapName">—</span><span id="pCount"></span></div>
+  <div class="spacer"></div>
+  <a id="turnajLink" class="tlink" target="_blank" style="display:none">🏆 Turnaj</a>
+  <label class="modeSw">Pokročilé <button class="switch" id="modeSw"></button></label>
+  <div class="actions adv-only">
+    <button id="btnInvite" title="Skopíruje odkaz pre kamarátov">🔗 Pozvánka</button>
+    <button id="btnReroll" title="Znova vylosuje náhodných hráčov">🎲 Prelosovať</button>
+    <button id="btnRestart">🔄 Reštart hry</button>
+    <button class="danger" id="btnClear">🗑️ Vypnúť všetko</button>
+  </div>
+</header>
+
+<div id="simple">
+  <div id="lobbyBox" class="lobby"></div>
+  <div class="s-h">1. Komu?</div>
+  <div class="who-row" id="sWho"></div>
+  <div class="s-h">2. Ťukni = zapnúť / vypnúť <span id="sWhoName"></span></div>
+  <div class="tiles" id="sTiles"></div>
+  <div class="s-h">3. Zbrane pre všetkých <small>(od ďalšieho kola)</small></div>
+  <div class="wrow" id="sWeapons"></div>
+  <button class="danger big-off" id="sOff">🗑️ Vypnúť všetko</button>
+</div>
+
+<main class="adv-only">
+  <!-- HRÁČI -->
+  <section class="card">
+    <h2>Hráči <span style="text-transform:none;letter-spacing:0;font-weight:400">· klikni pre výber</span></h2>
+    <div id="players"></div>
+  </section>
+
+  <!-- MODIFIKÁTORY -->
+  <section class="card">
+    <div class="warn" id="hookWarn">⚠️ Zachytávanie poškodenia nefunguje. Modifikátory poškodenia sú vypnuté, kým sa neaktualizuje CounterStrikeSharp.</div>
+    <h2>Komu</h2>
+    <div class="target">
+      <div class="seg" id="targetSeg">
+        <button data-t="all" class="on">Všetci</button>
+        <button data-t="t">Tím T</button>
+        <button data-t="ct">Tím CT</button>
+        <button data-t="players">Vybraní (<span id="selCount">0</span>)</button>
+        <button data-t="random">Náhodný</button>
+      </div>
+      <label id="randWrap" style="display:none">počet <input type="number" id="randCount" min="1" max="10" value="1"></label>
+      <div class="seg" id="durSeg" title="Ako dlho pravidlo platí">
+        <button data-d="round">⏱ Toto kolo</button>
+        <button data-d="game">🎮 Táto hra</button>
+        <button data-d="forever" class="on">♾ Natrvalo</button>
+      </div>
+      <label class="secretToggle" id="secretLbl"><input type="checkbox" id="secret"> 🔒 Tajné</label>
+    </div>
+
+    <h2>Rýchle presety</h2>
+    <div class="presets" id="presets"></div>
+
+    <input id="search" type="text" placeholder="🔎 Hľadať nastavenie… (napr. aim, skok, flash)" style="width:100%;margin-bottom:10px">
+    <div class="tabs" id="tabs"></div>
+    <div class="mods" id="mods"></div>
+  </section>
+
+  <!-- AKTÍVNE PRAVIDLÁ -->
+  <section class="card">
+    <h2>Aktívne pravidlá</h2>
+    <div id="rules"></div>
+  </section>
+</main>
+
+<div id="toast"></div>
+
+<script>
+// =====================================================================
+//  Stav aplikácie
+// =====================================================================
+let KEY = "";
+try { KEY = localStorage.getItem("funKey") || ""; } catch (e) {}
+let S = null;                 // posledný stav zo servera
+let selected = new Set();     // vybraní hráči (kľúče)
+let target = "all";
+let tab = "Cheaty";
+let duration = "forever";
+try { const saved = JSON.parse(localStorage.getItem("yplayUi") || "{}"); tab = saved.tab || tab; duration = saved.duration || duration; } catch (e) {}
+function saveUi(){ try { localStorage.setItem("yplayUi", JSON.stringify({tab, duration})); } catch (e) {} }
+let dragging = false;         // keď hýbeš posuvníkom, neprekresľujeme pravidlá
+const vals = {};              // hodnoty posuvníkov v karte modifikátorov
+const SERVER_TAB = "Server a módy";
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function toast(msg){
+  const t = $("#toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 1800);
+}
+
+// =====================================================================
+//  Komunikácia so serverom
+// =====================================================================
+async function api(path, body){
+  const res = await fetch("/api/" + path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: {"X-Fun-Key": KEY, "Content-Type": "application/json"},
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+  if (res.status === 401) { showLogin("Zlé heslo."); throw new Error("401"); }
+  const data = await res.json();
+  if (data.error) { toast("⚠️ " + data.error); throw new Error(data.error); }
+  return data;
+}
+
+async function act(action, body = {}, msg){
+  if (action === "add_rules") body.rules.forEach(r => r.duration = r.duration || duration);
+  try {
+    S = await api(action, body);
+    render();
+    if (msg) toast(msg);
+  } catch (e) {}
+}
+
+async function poll(){
+  try {
+    S = await api("state");
+    $("#conn").classList.remove("off");
+    render();
+  } catch (e) {
+    $("#conn").classList.add("off");
+  }
+}
+
+function showLogin(err){
+  $("#login").style.display = "flex";
+  $("#loginErr").textContent = err || "";
+}
+
+$("#loginBtn").onclick = async () => {
+  KEY = $("#pw").value.trim();
+  try {
+    S = await api("state");
+    try { localStorage.setItem("funKey", KEY); } catch (e) {}
+    $("#login").style.display = "none";
+    render();
+  } catch (e) {}
+};
+$("#pw").onkeydown = e => { if (e.key === "Enter") $("#loginBtn").click(); };
+
+// =====================================================================
+//  Pomôcky
+// =====================================================================
+const def = id => S.catalog.find(m => m.id === id);
+const nameOf = key => (S.players.find(p => p.key === key) || {name: "(odpojený)"}).name;
+
+function fmt(m, v){
+  if (m.kind === "Toggle") return "";
+  if (m.kind === "Select") {
+    const i = (m.options || []).indexOf(v);
+    return i >= 0 ? m.optionLabels[i] : v;
+  }
+  return `${Math.round(v)} ${m.unit || ""}`;
+}
+
+function targetText(r){
+  const t = r.target;
+  if (t.type === "all") return "Všetci";
+  if (t.type === "t") return "Tím T";
+  if (t.type === "ct") return "Tím CT";
+  if (t.type === "random") {
+    const who = (r.rolled || []).join(", ") || "—";
+    return `🎲 Náhodný: ${who}`;
+  }
+  return t.players.map(nameOf).join(", ");
+}
+
+function currentTarget(category){
+  const t = {type: target, players: [], count: +$("#randCount").value || 1, secret: $("#secret").checked};
+  if (target === "players") t.players = [...selected];
+  return t;
+}
+
+function addRule(mod, value, option, overrideTarget){
+  const t = overrideTarget || currentTarget();
+  if (t.type === "players" && !t.players.length) { toast("Najprv klikni na hráča vľavo."); return; }
+  const m = def(mod);
+  act("add_rules", {rules: [{mod, value, option, target: t}]}, `${m.icon} ${m.name} pridané`);
+}
+
+// =====================================================================
+//  Presety (skupiny pravidiel na jedno kliknutie)
+// =====================================================================
+const PRESETS = [
+  {name:"🕯️ Tajný wallhacker", rules:[["wallhack",1]], target:{type:"random",count:1,secret:true}},
+  {name:"🌙 Mesiac", rules:[["gravity",25]], target:{type:"all"}},
+  {name:"🐜 Obri vs trpaslíci", custom: () => [
+      {mod:"size", value:180, target:{type:"t"}}, {mod:"size", value:55, target:{type:"ct"}}]},
+  {name:"🧛 Upíri", rules:[["vampire",60]], target:{type:"all"}},
+  {name:"⚡ Rýchlik", rules:[["speed",165],["doublejump",1]], target:{type:"all"}},
+  {name:"👻 Duchovia", rules:[["invis",12],["ninja",1]], target:{type:"all"}},
+  {name:"🌀 Totálny chaos", custom: () => "chaos"},
+  {name:"🕯️ Gaslight náhodného", rules:[["gl_unlucky",80],["gl_drift",30],["gl_lag",1],["gl_ammo",1]],
+    target:{type:"random",count:1,secret:true}},
+];
+
+function runPreset(p){
+  if (p.custom) {
+    const r = p.custom();
+    if (r === "chaos") {
+      act("set_global", {mod:"chaos", on:true, value:3}, "🌀 Chaos zapnutý — prejaví sa od ďalšieho kola");
+      return;
+    }
+    act("add_rules", {rules: r}, p.name + " ✓");
+    return;
+  }
+  const base = Object.assign({players:[],count:1,secret:false}, p.target);
+  // ak je preset "náhodný", všetky pravidlá idú tomu istému hráčovi -> vylosujeme ho tu
+  if (base.type === "random" && S.players.length) {
+    const pool = S.players.filter(x => x.team >= 2);
+    const pick = (pool.length ? pool : S.players)[Math.floor(Math.random() * (pool.length || S.players.length))];
+    base.type = "players"; base.players = [pick.key];
+  }
+  act("add_rules", {rules: p.rules.map(([mod, value]) => ({mod, value, target: base}))}, p.name + " ✓");
+}
+
+// Rýchle tlačidlá na kartičke hráča
+const QUICK = {
+  nerf:   {label:"😈 Oslab", rules:[["dmg_out",70],["dmg_in",130],["aimrepel",30]]},
+  buff:   {label:"💪 Posilni", rules:[["dmg_out",140],["hp",150],["aimbot",30]]},
+  gaslight:{label:"🕯️ Gaslight", rules:[["gl_unlucky",80],["gl_drift",25],["gl_lag",1]], secret:true},
+  beacon: {label:"🚨 Maják", rules:[["beacon",1]]},
+};
+function quick(key, kind){
+  const q = QUICK[kind];
+  const t = {type:"players", players:[key], count:1, secret: !!q.secret};
+  act("add_rules", {rules: q.rules.map(([mod, value]) => ({mod, value, target: t}))}, `${q.label}: ${nameOf(key)}`);
+}
+
+// =====================================================================
+//  Vykresľovanie
+// =====================================================================
+function render(){
+  if (!S) return;
+  if (!dragging) renderSimple();
+  $("#mapName").textContent = S.map || "—";
+  if (S.tournamentPort) {
+    $("#turnajLink").href = `${location.protocol}//${location.hostname}:${S.tournamentPort}/`;
+    $("#turnajLink").style.display = "";
+  }
+  $("#pCount").textContent = `${S.players.length} hráčov`;
+  $("#hookWarn").style.display = S.damageHook ? "none" : "block";
+  renderPlayers();
+  renderTabs();
+  const ae = document.activeElement;
+  if (!ae || !ae.matches("#mods input, #mods select")) renderMods();
+  if (!dragging) renderRules();
+}
+
+function renderPlayers(){
+  // odstránime z výberu hráčov, ktorí odišli
+  for (const k of [...selected]) if (!S.players.some(p => p.key === k)) selected.delete(k);
+  $("#selCount").textContent = selected.size;
+
+  const groups = [["t","Teroristi",2],["ct","Counter-Terroristi",3],["s","Diváci",0]];
+  let html = "";
+  for (const [cls, title, team] of groups) {
+    const list = S.players.filter(p => team ? p.team === team : p.team < 2)
+                          .sort((a, b) => b.kills - a.kills);
+    if (!list.length) continue;
+    html += `<div class="team"><div class="team-h ${cls}">${title} · ${list.length}</div>`;
+    for (const p of list) {
+      const chips = p.mods.map(m => {
+        const d = def(m.id); if (!d) return "";
+        const v = d.kind === "Toggle" || d.kind === "Select" ? "" : " " + Math.round(m.value);
+        return `<span class="chip ${m.secret ? "secret" : ""}" title="${esc(d.name)}">${m.secret ? "🔒" : ""}${d.icon}${v}</span>`;
+      }).join("");
+      const bal = p.balanced < 0 ? `<span class="badge down">⚖️ oslabený</span>`
+                : p.balanced > 0 ? `<span class="badge up">⚖️ posilnený</span>` : "";
+      html += `<div class="player ${selected.has(p.key) ? "sel" : ""} ${p.alive ? "" : "dead"}" data-key="${esc(p.key)}">
+        <div class="p-top">
+          <span class="p-name">${p.alive ? "" : "💀 "}${esc(p.name)}</span>${p.bot ? `<span class="badge bot">BOT</span>` : ""}${bal}
+          <span class="p-kd">${p.kills}/${p.deaths}</span>
+        </div>
+        <div class="hp"><i style="width:${Math.min(100, p.hp)}%"></i></div>
+        <div class="chips">${chips || `<span style="color:var(--dim);font-size:12px">bez modifikátorov</span>`}</div>
+        <div class="p-quick">
+          ${Object.entries(QUICK).map(([k, q]) => `<button data-q="${k}">${q.label}</button>`).join("")}
+          <button data-q="clear" class="danger">✖</button>
+        </div>
+      </div>`;
+    }
+    html += `</div>`;
+  }
+  $("#players").innerHTML = html || `<div class="empty">Na serveri nikto nie je. Pridaj boty príkazom <code>bot_add</code> v konzole.</div>`;
+}
+
+$("#players").onclick = e => {
+  const card = e.target.closest(".player"); if (!card) return;
+  const key = card.dataset.key;
+  const q = e.target.closest("button")?.dataset.q;
+  if (q === "clear") { act("clear_player", {player:key}, "Vyčistené"); return; }
+  if (q) { quick(key, q); return; }
+  selected.has(key) ? selected.delete(key) : selected.add(key);
+  if (selected.size) setTarget("players");
+  renderPlayers();
+};
+
+function setTarget(t){
+  target = t;
+  document.querySelectorAll("#targetSeg button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
+  $("#randWrap").style.display = t === "random" ? "flex" : "none";
+}
+$("#targetSeg").onclick = e => { const b = e.target.closest("button"); if (b) setTarget(b.dataset.t); };
+$("#durSeg").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  duration = b.dataset.d;
+  document.querySelectorAll("#durSeg button").forEach(x => x.classList.toggle("on", x === b));
+  saveUi();
+};
+document.querySelectorAll("#durSeg button").forEach(x => x.classList.toggle("on", x.dataset.d === duration));
+$("#secret").onchange = () => $("#secretLbl").classList.toggle("on", $("#secret").checked);
+
+function renderTabs(){
+  const cats = [...new Set(S.catalog.map(m => m.category))];
+  const active = c => c === SERVER_TAB
+    ? Object.keys(S.globals).length + Object.keys(S.globalOptions).length
+    : S.rules.filter(r => r.enabled && (def(r.mod) || {}).category === c).length;
+  const html = cats.map(c => {
+    const n = active(c);
+    return `<button data-c="${esc(c)}" class="${c === tab ? "on" : ""}">${esc(c)}${n ? ` <span class="cnt">${n}</span>` : ""}</button>`;
+  }).join("");
+  if ($("#tabs").innerHTML !== html) $("#tabs").innerHTML = html;
+}
+$("#search").oninput = () => renderMods();
+$("#tabs").onclick = e => {
+  $("#search").value = "";
+  const b = e.target.closest("button"); if (!b) return;
+  tab = b.dataset.c;
+  // gaslighting je predvolene tajný
+  $("#secret").checked = tab === "Gaslighting";
+  $("#secret").onchange();
+  saveUi(); renderTabs(); renderMods();
+};
+
+function renderMods(){
+  const q = ($("#search").value || "").trim().toLowerCase();
+  const list = q
+    ? S.catalog.filter(m => !m.global && (m.name + " " + m.description + " " + m.id).toLowerCase().includes(q))
+    : S.catalog.filter(m => m.category === tab);
+  if (q && !list.length) { $("#mods").style.display = "block"; $("#mods").innerHTML = `<div class="empty">Nič sa nenašlo.</div>`; return; }
+  if (q) { renderModCards(list); return; }
+  if (tab === SERVER_TAB) { renderServer(list); return; }
+  renderModCards(list);
+}
+
+function renderModCards(list){
+  $("#mods").style.display = "grid";
+  $("#mods").innerHTML = list.map(m => {
+    const v = vals[m.id] ?? m.default;
+    let ctrl = "";
+    if (m.kind === "Percent" || m.kind === "Number")
+      ctrl = `<div class="val"><input type="range" min="${m.min}" max="${m.max}" step="${m.step}" value="${v}" data-id="${m.id}">
+              <output>${fmt(m, v)}</output></div>`;
+    else if (m.kind === "Select")
+      ctrl = `<select data-id="${m.id}">${m.options.map((o, i) =>
+              `<option value="${o}" ${vals[m.id] === o ? "selected" : ""}>${esc(m.optionLabels[i])}</option>`).join("")}</select>`;
+    return `<div class="mod">
+      <div class="mod-h"><span class="ic">${m.icon}</span>${esc(m.name)}</div>
+      <p>${esc(m.description)}</p>${ctrl}
+      <button class="primary add" data-add="${m.id}">+ Pridať</button></div>`;
+  }).join("");
+}
+
+function renderServer(list){
+  $("#mods").style.display = "block";
+  $("#mods").innerHTML = list.map(m => {
+    let ctrl;
+    if (m.kind === "Select") {
+      const cur = S.globalOptions[m.id] || "normal";
+      ctrl = `<select data-g="${m.id}">${m.options.map((o, i) =>
+              `<option value="${o}" ${cur === o ? "selected" : ""}>${esc(m.optionLabels[i])}</option>`).join("")}</select>`;
+    } else {
+      const on = m.id in S.globals;
+      const v = on ? S.globals[m.id] : m.default;
+      const slider = m.kind === "Toggle" ? "" :
+        `<input type="range" min="${m.min}" max="${m.max}" step="${m.step}" value="${v}" data-gv="${m.id}">
+         <output style="min-width:70px;color:var(--accent)">${fmt(m, v)}</output>`;
+      ctrl = `${slider}<button class="switch ${on ? "on" : ""}" data-gs="${m.id}"></button>`;
+    }
+    return `<div class="glob"><span style="font-size:20px">${m.icon}</span>
+      <div class="txt"><b>${esc(m.name)}</b><small>${esc(m.description)}</small></div>${ctrl}</div>`;
+  }).join("");
+}
+
+$("#mods").addEventListener("input", e => {
+  const el = e.target;
+  if (el.dataset.id) {
+    vals[el.dataset.id] = el.type === "range" ? +el.value : el.value;
+    const out = el.parentElement.querySelector("output");
+    if (out) out.textContent = fmt(def(el.dataset.id), +el.value);
+  }
+  if (el.dataset.gv) el.nextElementSibling.textContent = fmt(def(el.dataset.gv), +el.value);
+});
+$("#mods").addEventListener("change", e => {
+  const el = e.target;
+  if (el.dataset.g) act("set_global", {mod: el.dataset.g, option: el.value}, "Zbraňový mód: " + el.selectedOptions[0].text);
+  if (el.dataset.gv && el.dataset.gv in S.globals) act("set_global", {mod: el.dataset.gv, on: true, value: +el.value});
+  el.blur();
+});
+$("#mods").addEventListener("click", e => {
+  const add = e.target.closest("[data-add]");
+  if (add) {
+    const m = def(add.dataset.add);
+    const v = vals[m.id] ?? m.default;
+    if (m.kind === "Select") addRule(m.id, 0, typeof v === "string" ? v : m.options[0]);
+    else addRule(m.id, m.kind === "Toggle" ? 1 : +v);
+  }
+  const sw = e.target.closest("[data-gs]");
+  if (sw) {
+    const id = sw.dataset.gs, on = !(id in S.globals);
+    const slider = document.querySelector(`[data-gv="${id}"]`);
+    act("set_global", {mod: id, on, value: slider ? +slider.value : def(id).default},
+        `${def(id).icon} ${def(id).name}: ${on ? "zapnuté" : "vypnuté"}`);
+  }
+});
+
+function renderRules(){
+  if (!S.rules.length) {
+    $("#rules").innerHTML = `<div class="empty">Zatiaľ nič. Vyber modifikátor a klikni <b>+ Pridať</b>.</div>`;
+    return;
+  }
+  $("#rules").innerHTML = S.rules.slice().reverse().map(r => {
+    const m = def(r.mod); if (!m) return "";
+    const slider = (m.kind === "Percent" || m.kind === "Number") && !r.fromChaos
+      ? `<div class="val"><input type="range" min="${m.min}" max="${m.max}" step="${m.step}" value="${r.value}" data-rv="${r.id}">
+         <output>${fmt(m, r.value)}</output></div>` : "";
+    const opt = m.kind === "Select" ? ` · ${esc(fmt(m, r.option))}` : "";
+    return `<div class="rule ${r.enabled ? "" : "disabled"} ${r.fromChaos ? "chaos" : ""}">
+      <div class="rule-h"><span>${m.icon}</span><span class="nm">${esc(m.name)}${opt}${r.fromChaos ? " <small style='color:var(--ct)'>🌀 chaos</small>" : ""}${r.duration === "round" ? " <small style='color:var(--accent)'>⏱ kolo</small>" : r.duration === "game" ? " <small style='color:var(--accent)'>🎮 hra</small>" : ""}</span>
+        <button data-tog="${r.id}" title="Zapnúť/vypnúť">${r.enabled ? "Vyp" : "Zap"}</button>
+        <button data-del="${r.id}" class="danger" title="Zmazať">✖</button></div>
+      <div class="who">${r.target.secret ? `<span class="s">🔒 tajné · </span>` : ""}${esc(targetText(r))}</div>
+      ${slider}</div>`;
+  }).join("");
+}
+
+// posúvanie slidera posiela hodnotu priebežne (max ~6× za sekundu), takže sa to v hre mení hneď
+let liveTimer = null, livePending = null;
+function sendLive(){
+  if (!livePending) return;
+  const b = livePending; livePending = null;
+  api("update_rule", b).catch(() => {});
+}
+$("#rules").addEventListener("input", e => {
+  const el = e.target; if (!el.dataset.rv) return;
+  dragging = true;
+  const r = S.rules.find(x => x.id === el.dataset.rv);
+  el.nextElementSibling.textContent = fmt(def(r.mod), +el.value);
+  livePending = {id: el.dataset.rv, value: +el.value};
+  if (!liveTimer) liveTimer = setTimeout(() => { liveTimer = null; sendLive(); }, 150);
+});
+$("#rules").addEventListener("change", e => {
+  const el = e.target; if (!el.dataset.rv) return;
+  dragging = false;
+  act("update_rule", {id: el.dataset.rv, value: +el.value});
+});
+$("#rules").addEventListener("click", e => {
+  const t = e.target.closest("[data-tog]"), d = e.target.closest("[data-del]");
+  if (t) { const r = S.rules.find(x => x.id === t.dataset.tog); act("update_rule", {id: r.id, enabled: !r.enabled}); }
+  if (d) act("delete_rule", {id: d.dataset.del}, "Zmazané");
+});
+
+// hlavička
+$("#btnInvite").onclick = async () => {
+  if (!S || !S.joinAddress) { toast("⚠️ Najprv nastav JoinAddress v configu pluginu"); return; }
+  const url = location.origin + "/join";
+  try { await navigator.clipboard.writeText(url); toast("🔗 Skopírované: " + url); }
+  catch (e) { prompt("Pošli kamarátom tento odkaz:", url); }
+};
+$("#btnReroll").onclick = () => act("reroll", {}, "🎲 Prelosované");
+$("#btnRestart").onclick = () => act("restart_round", {}, "🔄 Reštartujem hru");
+$("#btnClear").onclick = () => { if (confirm("Vypnúť všetky pravidlá a nastavenia?")) act("clear_rules", {}, "Všetko vypnuté"); };
+
+$("#presets").innerHTML = PRESETS.map((p, i) => `<button data-p="${i}">${p.name}</button>`).join("");
+$("#presets").onclick = e => { const b = e.target.closest("button"); if (b) runPreset(PRESETS[+b.dataset.p]); };
+
+// =====================================================================
+//  JEDNODUCHÝ REŽIM
+// =====================================================================
+let advanced = false;
+try { advanced = localStorage.getItem("yplayAdv") === "1"; } catch (e) {}
+let sWho = "all";   // "all" alebo kľúč hráča
+
+// dlaždice: názov, ikona, zoznam [modifikátor, hodnota], tajné?
+const TILES = [
+  {n:"Wallhack", e:"👁️", m:[["wallhack",1]]},
+  {n:"Aimbot", e:"🤖", m:[["aimbot",40]]},
+  {n:"Nevie mieriť", e:"🧲", m:[["aimrepel",45]]},
+  {n:"Obkreslovanie", e:"🎯", m:[["outline",50]]},
+  {n:"Neviditeľný", e:"👻", m:[["invis",12]]},
+  {n:"Rýchly", e:"⚡", m:[["speed",160]]},
+  {n:"Mesiac", e:"🌙", m:[["gravity",30]]},
+  {n:"Dvojskok", e:"🦘", m:[["doublejump",1]]},
+  {n:"Obor", e:"🦍", m:[["size",180]]},
+  {n:"Trpaslík", e:"🐭", m:[["size",55]]},
+  {n:"Tank", e:"🛡️", m:[["hp",250],["armor",1]]},
+  {n:"Slaboch", e:"🥚", m:[["dmg_out",60],["dmg_in",140]]},
+  {n:"One-hit", e:"☠️", m:[["onehit",1]]},
+  {n:"Upír", e:"🧛", m:[["vampire",60]]},
+  {n:"Odhadzovanie", e:"💥", m:[["knockback",200]]},
+  {n:"Opitý", e:"🍺", m:[["drunk",60]]},
+  {n:"Spinbot", e:"🌪️", m:[["spinbot",20]]},
+  {n:"Nádcha", e:"🤧", m:[["sneeze",1]]},
+  {n:"Kamikadze", e:"💣", m:[["kamikaze",1]]},
+  {n:"Maják", e:"🚨", m:[["beacon",1]]},
+  {n:"Tajný nerf", e:"📉", m:[["dmg_out",85],["dmg_in",115],["speed",95]]},
+  {n:"Tajný buff", e:"📈", m:[["dmg_out",115],["dmg_in",85],["speed",104]]},
+  {n:"Gaslight", e:"🕯️", m:[["gl_unlucky",80],["gl_drift",25],["gl_lag",1],["gl_ammo",1]]},
+];
+const SIMPLE_WEAPONS = [["normal","🔫 Normálne"],["awp","🎯 Len AWP"],["deagle","🔫 Len Deagle"],["knife","🔪 Nože"],
+  ["shotguns","💥 Brokovnice"],["nades","💣 Granáty"],["roulette","🎰 Ruleta"]];
+
+function simpleTarget(){
+  return sWho === "all" ? {type:"all", players:[], count:1, secret:false}
+                        : {type:"players", players:[sWho], count:1, secret:false};
+}
+// pravidlá, ktoré presne patria vybranému cieľu
+function rulesFor(mod){
+  return S.rules.filter(r => r.mod === mod && !r.fromChaos && (sWho === "all"
+    ? r.target.type === "all"
+    : r.target.type === "players" && r.target.players.length === 1 && r.target.players[0] === sWho));
+}
+// Obor = veľkosť nad 100 %, Trpaslík = pod 100 %
+const sameKind = (mod, v, r) => mod !== "size" || (v >= 100) === (r.value >= 100);
+const tileOn = t => t.m.every(([mod, v]) => rulesFor(mod).some(r => r.enabled && sameKind(mod, v, r)));
+// pravidlo, ktorého silu ovláda slider na dlaždici (prvé s nastaviteľnou hodnotou)
+function tileRule(t){
+  for (const [mod, v] of t.m) {
+    const d = def(mod);
+    if (d && (d.kind === "Percent" || d.kind === "Number")) {
+      const r = rulesFor(mod).find(r => sameKind(mod, v, r));
+      if (r) return {r, d};
+    }
+  }
+  return null;
+}
+
+async function toggleTile(i){
+  const t = TILES[i];
+  if (tileOn(t)) {
+    const ids = t.m.flatMap(([mod, v]) => rulesFor(mod).filter(r => sameKind(mod, v, r)).map(r => r.id));
+    for (const id of ids) await api("delete_rule", {id}).catch(() => {});
+    await poll(); toast(`${t.e} ${t.n}: vypnuté`);
+  } else {
+    // Obor a Trpaslík sa vylučujú – zrušíme druhý
+    if (t.m[0][0] === "size") for (const r of rulesFor("size")) await api("delete_rule", {id: r.id}).catch(() => {});
+    const target = Object.assign(simpleTarget(), {secret: true}); // v jednoduchom režime je všetko tajné
+    act("add_rules", {rules: t.m.map(([mod, value]) => ({mod, value, target, duration:"forever"}))}, `${t.e} ${t.n}: zapnuté`);
+  }
+}
+
+let lobbyEditing = false; // keď píšeš do nastavení, neprekresľujeme ich
+function renderLobby(){
+  const humans = S.players.filter(p => !p.bot && p.team >= 2);
+  const box = $("#lobbyBox");
+  box.classList.toggle("on", !!S.lobby);
+  const c = S.lobbyCfg || {};
+  const n = humans.filter(p => S.ready.includes(p.key)).length;
+
+  const head = S.lobby
+    ? `<div class="lt">${S.countdown ? "⏱ Zápas začína…" : `🏠 Lobby beží · pripravení ${n}/${humans.length}`}
+        <small>Hráči píšu !ready. Keď sú pripravení všetci (aspoň 2), zápas začne sám.</small></div>
+       <button class="primary wbtn" data-l="lobby_go">▶ Štart teraz</button>
+       <button class="wbtn" data-l="lobby_cancel">Zrušiť lobby</button>`
+    : `<div class="lt">🏠 Lobby <small>Vyber mapu a mód, vytvor lobby a pošli kamarátom pozvánku.</small></div>`;
+
+  const settings = `<div class="lset">
+      <input id="lName" type="text" value="${esc(c.name || "Yplay lobby")}" placeholder="Názov lobby">
+      <select id="lMap">${S.maps.map(m => `<option ${m === c.map ? "selected" : ""}>${m}</option>`).join("")}</select>
+      <select id="lMode">${S.modes.map(m => `<option value="${m.id}" ${m.id === c.mode ? "selected" : ""}>${esc(m.label)}</option>`).join("")}</select>
+      <label>hráčov v tíme <input id="lSize" type="number" min="1" max="10" value="${c.teamSize || 5}" style="width:56px"></label>
+      <label><input id="lLock" type="checkbox" ${c.locked ? "checked" : ""}> 🔒 s heslom</label>
+      <button class="primary wbtn" id="lCreate">${S.lobby ? "Uložiť a reštartovať" : "Vytvoriť lobby"}</button>
+      <button class="wbtn" id="lInvite">🔗 Pozvánka</button>
+    </div>`;
+
+  const col = (num, title) => {
+    const list = S.players.filter(p => num === 0 ? p.team < 2 : p.team === num);
+    return `<div class="lcol"><b>${title} (${list.length})</b>${list.map(p => `<div class="lp">
+      ${S.lobby && num ? (S.ready.includes(p.key) ? "✅" : "⏳") : ""} <span>${esc(p.name)}${p.bot ? " 🤖" : ""}</span>
+      ${num !== 2 ? `<button data-mv="t" data-k="${esc(p.key)}">→T</button>` : ""}
+      ${num !== 3 ? `<button data-mv="ct" data-k="${esc(p.key)}">→CT</button>` : ""}
+      ${num !== 0 ? `<button data-mv="spec" data-k="${esc(p.key)}">👁</button>` : ""}</div>`).join("") || `<div class="lp" style="color:var(--dim)">nikto</div>`}</div>`;
+  };
+
+  if (lobbyEditing) {          // nastavenia nechávame, prekreslíme len hlavičku a tímy
+    box.querySelector(".lhead").innerHTML = head;
+    box.querySelector(".lteams").innerHTML = col(2, "Tím 1 · T") + col(3, "Tím 2 · CT") + col(0, "Diváci");
+    return;
+  }
+  box.innerHTML = `<div class="lhead">${head}</div>${settings}
+    <div class="lteams">${col(2, "Tím 1 · T") + col(3, "Tím 2 · CT") + col(0, "Diváci")}</div>`;
+}
+$("#lobbyBox").addEventListener("focusin", e => { if (e.target.closest(".lset")) lobbyEditing = true; });
+$("#lobbyBox").addEventListener("focusout", e => { if (e.target.closest(".lset")) setTimeout(() => {
+  lobbyEditing = !!document.activeElement?.closest?.(".lset"); }, 0); });
+$("#lobbyBox").addEventListener("click", e => {
+  const mv = e.target.closest("[data-mv]");
+  if (mv) { act("move_player", {player: mv.dataset.k, team: mv.dataset.mv}); return; }
+  if (e.target.id === "lCreate") {
+    lobbyEditing = false;
+    act("lobby_create", {name: $("#lName").value, map: $("#lMap").value, mode: $("#lMode").value,
+      teamSize: +$("#lSize").value || 5, locked: $("#lLock").checked}, "🏠 Vytváram lobby – server prepína mapu…");
+    return;
+  }
+  if (e.target.id === "lInvite") {
+    const url = location.origin + "/join";
+    try { navigator.clipboard.writeText(url); toast("🔗 Skopírované: " + url); } catch (_) { prompt("Pošli kamarátom:", url); }
+  }
+});
+$("#lobbyBox").addEventListener("click", e => { const b = e.target.closest("[data-l]"); if (b) act(b.dataset.l, {}, b.textContent); });
+
+function renderSimple(){
+  if (!S) return;
+  renderLobby();
+  if (sWho !== "all" && !S.players.some(p => p.key === sWho)) sWho = "all";
+  const players = S.players.filter(p => p.team >= 2).sort((a, b) => a.team - b.team);
+  $("#sWho").innerHTML = `<div class="who ${sWho === "all" ? "on" : ""}" data-w="all">👥 Všetci</div>` +
+    players.map(p => `<div class="who ${p.team === 2 ? "t" : "ct"} ${sWho === p.key ? "on" : ""}" data-w="${esc(p.key)}">${esc(p.name)}</div>`).join("");
+  $("#sWhoName").innerHTML = `pre <b>${sWho === "all" ? "všetkých" : esc(nameOf(sWho))}</b>`;
+  $("#sTiles").innerHTML = TILES.map((t, i) => {
+    const on = tileOn(t);
+    const tr = on ? tileRule(t) : null;
+    const slider = tr ? `<input type="range" class="tslider" min="${tr.d.min}" max="${tr.d.max}" step="${tr.d.step}" value="${tr.r.value}" data-rid="${tr.r.id}" data-mod="${tr.d.id}">
+      <small class="tval">${fmt(tr.d, tr.r.value)}</small>` : `<small>${on ? "🔒 zapnuté" : "vypnuté"}</small>`;
+    return `<div class="tile secret ${on ? "on" : ""}" data-i="${i}"><span class="e">${t.e}</span>${t.n}${slider}</div>`;
+  }).join("");
+  const cur = S.globalOptions.weaponmode || "normal";
+  $("#sWeapons").innerHTML = SIMPLE_WEAPONS.map(([v, l]) => `<button class="wbtn ${cur === v ? "on" : ""}" data-wm="${v}">${l}</button>`).join("");
+}
+
+$("#sWho").onclick = e => { const w = e.target.closest("[data-w]"); if (w) { sWho = w.dataset.w; renderSimple(); } };
+$("#sTiles").onclick = e => {
+  if (e.target.closest(".tslider")) return; // klik na slider nevypína dlaždicu
+  const t = e.target.closest("[data-i]"); if (t) toggleTile(+t.dataset.i);
+};
+$("#sTiles").addEventListener("pointerdown", e => { if (e.target.closest(".tslider")) e.stopPropagation(); });
+$("#sTiles").addEventListener("input", e => {
+  const el = e.target; if (!el.classList.contains("tslider")) return;
+  dragging = true;
+  el.nextElementSibling.textContent = fmt(def(el.dataset.mod), +el.value);
+  livePending = {id: el.dataset.rid, value: +el.value};
+  if (!liveTimer) liveTimer = setTimeout(() => { liveTimer = null; sendLive(); }, 150);
+});
+$("#sTiles").addEventListener("change", e => {
+  const el = e.target; if (!el.classList.contains("tslider")) return;
+  dragging = false;
+  act("update_rule", {id: el.dataset.rid, value: +el.value});
+});
+$("#sWeapons").onclick = e => { const b = e.target.closest("[data-wm]"); if (b) act("set_global", {mod:"weaponmode", option:b.dataset.wm}, b.textContent + " – od ďalšieho kola"); };
+$("#sOff").onclick = () => { if (confirm("Vypnúť všetko?")) act("clear_rules", {}, "Všetko vypnuté"); };
+
+function applyMode(){
+  $("#modeSw").classList.toggle("on", advanced);
+  $("#simple").style.display = advanced ? "none" : "block";
+  document.querySelectorAll(".adv-only").forEach(el => el.style.display = advanced ? "" : "none");
+}
+$("#modeSw").onclick = () => { advanced = !advanced; try { localStorage.setItem("yplayAdv", advanced ? "1" : "0"); } catch (e) {} applyMode(); render(); };
+applyMode();
+
+// štart
+if (KEY) { $("#login").style.display = "none"; poll(); } else showLogin();
+setInterval(() => { if ($("#login").style.display === "none") poll(); }, 1000);
+</script>
+</body>
+</html>

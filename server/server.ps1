@@ -34,6 +34,44 @@ if (-not (Test-Path "$here\cs2\game\bin\win64\cs2.exe")) {
   exit 1
 }
 
+# ---------- 2b) Yplay: fun mody a lobby (Metamod + CounterStrikeSharp + Yplay) ----------
+$csgo = "$here\cs2\game\csgo"
+$yplayOk = $false
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+try {
+  if (-not (Test-Path "$csgo\addons\metamod")) {
+    Say "`nInstalujem Metamod (potrebny pre Yplay)..." Yellow
+    $mm = (Invoke-RestMethod 'https://mms.alliedmods.net/mmsdrop/2.0/mmsource-latest-windows').ToString().Trim()
+    Invoke-WebRequest "https://mms.alliedmods.net/mmsdrop/2.0/$mm" -OutFile "$here\mm.zip"
+    Expand-Archive "$here\mm.zip" $csgo -Force
+    Remove-Item "$here\mm.zip"
+  }
+  if (-not (Test-Path "$csgo\addons\counterstrikesharp\dotnet")) {
+    Say "`nInstalujem CounterStrikeSharp (potrebny pre Yplay)..." Yellow
+    $rel = Invoke-RestMethod 'https://api.github.com/repos/roflmuffin/CounterStrikeSharp/releases/latest' -Headers @{ 'User-Agent' = 'cs2-turnaj' }
+    $asset = $rel.assets | Where-Object { $_.name -like '*with-runtime*windows*' } | Select-Object -First 1
+    Invoke-WebRequest $asset.browser_download_url -OutFile "$here\css.zip"
+    Expand-Archive "$here\css.zip" $csgo -Force
+    Remove-Item "$here\css.zip"
+  }
+  # Yplay plugin - pri kazdom starte skopirujeme najnovsi z repozitara
+  $plug = "$csgo\addons\counterstrikesharp\plugins\Yplay"
+  New-Item -ItemType Directory -Force $plug | Out-Null
+  Copy-Item "$here\yplay\Yplay.dll" $plug -Force
+  # Update CS2 riadok s Metamodom v gameinfo.gi zmaze -> kontrolujeme ho pri kazdom starte
+  $gi = "$csgo\gameinfo.gi"
+  $txt = Get-Content $gi -Raw
+  if ($txt -notmatch 'csgo/addons/metamod') {
+    $txt = $txt -replace '(Game_LowViolence\s+csgo_lv[^\r\n]*)', "`$1`r`n`t`t`tGame`tcsgo/addons/metamod"
+    Set-Content $gi $txt -NoNewline
+    Say 'gameinfo.gi upraveny (Metamod).' Green
+  }
+  $yplayOk = $true
+} catch {
+  Say "`nYplay sa nepodarilo nainstalovat: $($_.Exception.Message)" Yellow
+  Say 'Turnaj funguje aj bez neho. Ak chces Yplay, nainstaluj Visual C++ Redistributable x64 a skus znova.' Yellow
+}
+
 # ---------- 3) Token od Steamu (iba raz) ----------
 $tokenFile = "$here\token.txt"
 $token = if (Test-Path $tokenFile) { (Get-Content $tokenFile -Raw).Trim() } else { '' }
@@ -71,7 +109,7 @@ if ($local) {
     $nat = New-Object -ComObject HNetCfg.NATUPnP
     $maps = $nat.StaticPortMappingCollection
     if ($maps) {
-      foreach ($m in @(@(27015, 'UDP'), @(27015, 'TCP'), @(27020, 'UDP'))) {
+      foreach ($m in @(@(27015, 'UDP'), @(27015, 'TCP'), @(27020, 'UDP'), @(8095, 'TCP'))) {
         try { $maps.Remove($m[0], $m[1]) } catch {}
         $null = $maps.Add($m[0], $m[1], $m[0], $local, $true, 'CS2 turnaj')
       }
@@ -82,6 +120,14 @@ if ($local) {
 
 # ---------- 6) Verejna IP a co poslat kamaratom ----------
 $public = try { (Invoke-RestMethod 'https://api.ipify.org' -TimeoutSec 5).ToString().Trim() } catch { 'NEZISTENA' }
+# Yplay config: heslo panela = admin heslo, adresa a heslo do hry ako turnaj
+if ($yplayOk) {
+  $cfgDir = "$csgo\addons\counterstrikesharp\configs\plugins\Yplay"
+  New-Item -ItemType Directory -Force $cfgDir | Out-Null
+  $ycfg = [ordered]@{ PanelPort = 8095; PanelPassword = $admin; JoinAddress = "${public}:27015"; ServerPassword = $pw; TournamentPort = 3000; ConfigVersion = 1 }
+  [IO.File]::WriteAllText("$cfgDir\Yplay.json", ($ycfg | ConvertTo-Json))
+}
+
 $map = Read-Host "`nNa akej mape? (Enter = de_mirage)"
 if (-not $map) { $map = 'de_mirage' }
 
@@ -100,6 +146,9 @@ V CS2 stlac ~ (konzola) a vloz:
 
   Kameraman cez GOTV (z domu):
     connect ${public}:27020
+
+  Lobby (Yplay) - staci kliknut na HRAT:
+    http://${public}:8095/join
 "@
 Set-Content "$here\POSLI_KAMARATOM.txt" $info
 try { Set-Clipboard -Value $cmdNet } catch {}
@@ -116,6 +165,9 @@ if ($upnp) {
 }
 Say "`nServer vypnes napisanim  quit  do tohto okna - potom sa zavru aj porty na routeri." Cyan
 Say "Zapas spustis v CS2 konzole:  rcon_password TVOJE_ADMIN_HESLO  a potom  rcon mp_warmup_end" Cyan
+if ($yplayOk) {
+  Say "Yplay panel (fun mody, lobby): http://localhost:8095  heslo = tvoje admin heslo" Cyan
+}
 Say "Windows sa mozno opyta na firewall - klikni Povolit.`n" Cyan
 
 # ---------- 7) Start servera ----------
@@ -126,7 +178,7 @@ try {
   # ---------- 8) Po vypnuti: zavriet porty na routeri ----------
   if ($upnp) {
     try {
-      foreach ($m in @(@(27015, 'UDP'), @(27015, 'TCP'), @(27020, 'UDP'))) { try { $maps.Remove($m[0], $m[1]) } catch {} }
+      foreach ($m in @(@(27015, 'UDP'), @(27015, 'TCP'), @(27020, 'UDP'), @(8095, 'TCP'))) { try { $maps.Remove($m[0], $m[1]) } catch {} }
       Say "`nPorty na routeri su zavrete." Green
     } catch {}
   }

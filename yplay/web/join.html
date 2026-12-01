@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yplay – lobby</title>
+<style>
+  :root{--bg:#121315;--card:#1b1c1f;--card2:#222327;--line:#2a2b30;--text:#eceef2;--dim:#8b8e97;
+    --gold:#f2c14e;--t:#e8a23a;--ct:#7d6cf2;--ok:#43d17a}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 "Segoe UI",system-ui,sans-serif}
+  .wrap{max-width:1200px;margin:0 auto;padding:12px}
+  .top{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px}
+  .tab{padding:8px 14px;border-radius:9px;color:var(--dim);font-weight:600}
+  .tab.on{background:#2e2f34;color:var(--gold)}
+  .logo{font-weight:900;margin:0 10px 0 6px;font-size:16px}.logo span{color:var(--gold)}
+  .sp{flex:1}
+  .bar{display:flex;gap:8px;margin:10px 0;flex-wrap:wrap}
+  .pill{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;cursor:pointer}
+  .pill.link{color:var(--gold)}
+  .grid{display:grid;grid-template-columns:1fr 1.45fr 1fr;gap:16px;align-items:start}
+  @media(max-width:900px){.grid{grid-template-columns:1fr}}
+  .teamh{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:12px;margin-bottom:8px;font-weight:700;font-size:16px}
+  .teamh .cnt{margin-left:auto;color:var(--dim);font-weight:600;font-size:13px}
+  .t1 .teamh{background:linear-gradient(90deg,#3a2a12,var(--card) 70%)}
+  .t2 .teamh{background:linear-gradient(270deg,#2a2346,var(--card) 70%)}
+  .badge{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:14px;background:#2e2f34}
+  .slot{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 12px;margin-bottom:8px;min-height:52px}
+  .slot .av{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:#2e2f34;font-weight:800;font-size:13px;flex:none}
+  .slot.empty{color:var(--dim)}
+  .slot.join{cursor:pointer;color:var(--text);text-decoration:none}
+  .slot.join:hover{border-color:#44464d;background:var(--card2)}
+  .slot .nm{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .slot .rd{font-size:12px;padding:2px 8px;border-radius:8px;background:#2e2f34;color:var(--dim)}
+  .slot .rd.ok{background:#173a26;color:var(--ok)}
+  .ping{font-size:12px;color:var(--ok);font-variant-numeric:tabular-nums}
+  .ping.mid{color:var(--gold)} .ping.bad{color:#ff6b6b}
+  .stage{position:relative;border-radius:14px;overflow:hidden;height:170px;border:1px solid var(--line);
+    background:radial-gradient(400px 200px at 30% 30%,#4a3a26,transparent 70%),radial-gradient(400px 200px at 80% 80%,#2d2a45,transparent 70%),#1c1d21}
+  .stage .map{position:absolute;top:12px;left:12px;background:#000a;border-radius:8px;padding:5px 10px;font-weight:600}
+  .stage .score{position:absolute;inset:0;display:grid;place-items:center;font-size:54px;font-weight:300;letter-spacing:4px;text-shadow:0 2px 20px #000}
+  .stage .status{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);background:#000b;border-radius:8px;padding:5px 12px;font-size:13px;white-space:nowrap}
+  .play{display:block;margin:12px 0;padding:15px;border-radius:12px;text-align:center;font-size:19px;font-weight:800;color:#1b1405;text-decoration:none;
+    background:linear-gradient(180deg,#ffd36b,#e9a92a);box-shadow:0 6px 24px #e9a92a33}
+  .play:hover{filter:brightness(1.06)}
+  .row{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:11px 12px;margin-bottom:8px}
+  .row .k{flex:1;font-weight:600}
+  .row .v{background:#2a2b30;border-radius:8px;padding:4px 10px;color:var(--dim);font-size:13px}
+  h3{margin:26px 0 10px;font-size:16px}
+  .specs{display:flex;flex-wrap:wrap;gap:10px}
+  .spec{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;min-width:200px}
+  .hint{color:var(--dim);font-size:12.5px;margin-top:6px}
+  code{background:#2a2b30;padding:1px 6px;border-radius:6px;color:var(--text)}
+  #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#2e2f34;padding:9px 14px;border-radius:10px;opacity:0;transition:.2s}
+  #toast.show{opacity:1}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="logo">Y<span>PLAY</span></div>
+    <div class="tab on">▶ Aktuálne lobby</div>
+    <div class="sp"></div>
+    <div class="tab" id="online">● online</div>
+  </div>
+
+  <div class="bar">
+    <div class="pill" id="invite">👤+ Pozvať hráča</div>
+    <div class="pill link" id="link">📋 <span id="url"></span></div>
+  </div>
+
+  <div class="grid">
+    <div class="t1"><div class="teamh"><span class="badge">T</span>Tím 1<span class="cnt" id="c1"></span></div><div id="team1"></div></div>
+
+    <div>
+      <div class="stage">
+        <div class="map" id="map">—</div>
+        <div class="score" id="score">0 : 0</div>
+        <div class="status" id="status">Načítavam…</div>
+      </div>
+      <a class="play" id="play" href="#">▶ HRAŤ</a>
+      <div class="row"><span>🏷️</span><span class="k">Lobby</span><span class="v" id="lname"></span></div>
+      <div class="row"><span>🎮</span><span class="k">Mód</span><span class="v" id="lmode"></span></div>
+      <div class="row"><span>🔑</span><span class="k">Typ lobby</span><span class="v" id="ltype"></span></div>
+      <div class="row"><span>🗺️</span><span class="k">Mapa</span><span class="v" id="lmap"></span></div>
+      <div class="hint">Klikni na <b>Pripojiť</b> v tíme alebo na HRAŤ. V hre si tím vyberieš príkazom
+        <code>!t</code> / <code>!ct</code>, keď si pripravený, napíš <code>!ready</code>.<br>
+        Ak sa hra neotvorí, do konzoly (~) napíš: <code id="cons" style="cursor:copy"></code></div>
+    </div>
+
+    <div class="t2"><div class="teamh"><span class="badge">CT</span>Tím 2<span class="cnt" id="c2"></span></div><div id="team2"></div></div>
+  </div>
+
+  <h3>Diváci</h3>
+  <div class="specs" id="specs"></div>
+</div>
+<div id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let D = null;
+
+function toast(m){ const t = $("#toast"); t.textContent = m; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 1600); }
+function copy(text, msg){ try { navigator.clipboard.writeText(text); toast(msg); } catch (e) { prompt("Skopíruj:", text); } }
+
+$("#url").textContent = location.href;
+$("#link").onclick = $("#invite").onclick = () => copy(location.href, "🔗 Odkaz skopírovaný – pošli ho kamarátom");
+$("#cons").onclick = e => copy(e.target.textContent, "✓ Skopírované");
+
+const pingCls = p => p < 60 ? "" : p < 120 ? "mid" : "bad";
+const player = p => `<div class="slot"><span class="av">${esc(p.name[0] || "?").toUpperCase()}</span>
+  <span class="nm">${esc(p.name)}</span>
+  ${D.lobby ? `<span class="rd ${p.ready ? "ok" : ""}">${p.ready ? "✅ ready" : "⏳"}</span>` : ""}
+  <span class="ping ${pingCls(p.ping)}">${p.ping} ms</span></div>`;
+
+function team(num, el, cnt){
+  const list = D.players.filter(p => p.team === num);
+  let html = list.map(player).join("");
+  for (let i = list.length; i < D.teamSize; i++)
+    html += i === list.length
+      ? `<a class="slot join" href="${esc(D.steamUrl)}"><span class="av">+</span>Pripojiť</a>`
+      : `<div class="slot empty"><span class="av">·</span>Voľné</div>`;
+  $(el).innerHTML = html;
+  $(cnt).textContent = `👥 ${list.length}/${D.teamSize}`;
+}
+
+function render(){
+  team(2, "#team1", "#c1");
+  team(3, "#team2", "#c2");
+  const specs = D.players.filter(p => p.team < 2);
+  $("#specs").innerHTML = specs.length
+    ? specs.map(p => `<div class="spec"><span class="av" style="width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:#2e2f34;font-weight:800">${esc(p.name[0] || "?").toUpperCase()}</span>
+        <b>${esc(p.name)}</b><span class="ping ${pingCls(p.ping)}" style="margin-left:auto">${p.ping} ms</span></div>`).join("")
+    : `<div style="color:var(--dim)">Nikto</div>`;
+  const pretty = (D.map || "").replace(/^(de|cs)_/, "").replace(/^./, c => c.toUpperCase());
+  $("#map").textContent = "🗺️ " + pretty;
+  $("#lmap").textContent = pretty;
+  $("#lname").textContent = D.name;
+  $("#lmode").textContent = D.mode;
+  $("#ltype").textContent = D.locked ? "🔒 Zamknuté (s heslom)" : "Otvorené";
+  $("#score").textContent = `${D.scoreT} : ${D.scoreCT}`;
+  const inTeams = D.players.filter(p => p.team >= 2).length;
+  const ready = D.players.filter(p => p.team >= 2 && p.ready).length;
+  $("#status").textContent = D.countdown ? "⏱ Zápas začína…"
+    : D.lobby ? `⏳ Čaká sa na hráčov · pripravení ${ready}/${inTeams} · miesta ${inTeams}/${D.teamSize * 2}`
+    : "🔥 Zápas prebieha";
+  $("#play").href = D.steamUrl;
+  $("#cons").textContent = D.console;
+}
+
+async function poll(){
+  try {
+    D = await (await fetch("/public", {cache: "no-store"})).json();
+    $("#online").textContent = "● online"; $("#online").style.color = "var(--ok)";
+    render();
+  } catch (e) {
+    $("#online").textContent = "● server offline"; $("#online").style.color = "#ff6b6b";
+  }
+}
+poll();
+setInterval(poll, 2000);
+</script>
+</body>
+</html>

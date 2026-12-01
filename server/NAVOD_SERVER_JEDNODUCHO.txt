@@ -21,3 +21,10 @@ Zapas spustis v CS2 (stlac ~):
    rcon mp_warmup_end
 
 Nikto sa nepripoji z domu? Napis Simonovi (router).
+
+YPLAY (fun mody a lobby)
+------------------------
+SERVER.bat nainstaluje aj Yplay sam. Po spusteni otvor http://localhost:8095
+(heslo = tvoje admin heslo). Kamaratom posli http://TVOJA-IP:8095/join
+- je tam lobby s timami a tlacidlo HRAT. V hre: !ready, !t, !ct.
+Ak by sa Yplay nenainstaloval, nainstaluj "Visual C++ Redistributable x64" a spusti SERVER.bat znova.

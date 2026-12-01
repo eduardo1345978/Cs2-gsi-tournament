@@ -20,3 +20,9 @@ server/cs2/
 server/token.txt
 server/hesla.txt
 server/POSLI_KAMARATOM.txt
+
+# Yplay build
+yplay/bin/
+yplay/obj/
+yplay/tests/bin/
+yplay/tests/obj/
