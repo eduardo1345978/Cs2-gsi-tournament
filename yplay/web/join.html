@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Yplay – lobby</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Chakra+Petch:wght@500;600;700&family=Saira+Stencil+One&display=swap" rel="stylesheet">
 <style>
   :root{--bg:#121315;--card:#1b1c1f;--card2:#222327;--line:#2a2b30;--text:#eceef2;--dim:#8b8e97;
     --gold:#f2c14e;--t:#e8a23a;--ct:#7d6cf2;--ok:#43d17a}
@@ -53,12 +55,39 @@
   code{background:#2a2b30;padding:1px 6px;border-radius:6px;color:var(--text)}
   #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#2e2f34;padding:9px 14px;border-radius:10px;opacity:0;transition:.2s}
   #toast.show{opacity:1}
+
+  /* ===== spoločný vzhľad s turnajovým programom ===== */
+  :root{--bg:#14171b;--panel:#1b1f24;--panel2:#22272e;--line:#2c323b;--text:#ebe7de;--dim:#8b929b;
+    --accent:#d9c7a3;--accent2:#c9b48c;--ink:#1d1a14;--t:#f0a73a;--ct:#5b9ef0;--ok:#6fd08c;--bad:#ef5f5f;--secret:#b9a0e6;
+    --gold:#d9c7a3;--card:#1b1f24;--card2:#22272e;--r:6px;
+    --head:'Chakra Petch','Segoe UI',sans-serif;--stencil:'Saira Stencil One','Chakra Petch',sans-serif}
+  html,body{background:var(--bg)!important;font-family:'Barlow','Segoe UI',system-ui,sans-serif}
+  h1,h2,h3,.logo,.lt,.s-h,.teamh,.mod-h,.rule-h .nm,.tab,.who,.tile,.play,button{font-family:var(--head)}
+  .logo{font-family:var(--stencil)!important;font-weight:400!important;font-size:17px!important;background:var(--accent);color:var(--ink)!important;
+    padding:3px 9px 2px;clip-path:polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px);letter-spacing:.5px}
+  .logo span{color:var(--ink)!important}
+  header{background:#101317!important;backdrop-filter:none!important;height:64px}
+  button,.pill,.slot,.row,.spec,.card,.mod,.rule,.player,.lcol,.lobby,.tile,.who,.stage,.top,.play,.tab,select,input{border-radius:4px!important}
+  button.primary,.btn,.play,.wbtn.primary{background:var(--accent)!important;color:var(--ink)!important;border:0!important;box-shadow:none!important;
+    clip-path:polygon(7px 0,100% 0,100% calc(100% - 7px),calc(100% - 7px) 100%,0 100%,0 7px)}
+  button.on,.tab.on,.who.on,.tabs button.on,.seg button.on{background:rgba(217,199,163,.12)!important;color:var(--accent)!important;border-color:var(--accent)!important}
+  .tile.on{background:linear-gradient(180deg,rgba(217,199,163,.16),var(--panel2))!important;border-color:var(--accent)!important;box-shadow:none!important}
+  .tile.secret.on{background:linear-gradient(180deg,rgba(185,160,230,.16),var(--panel2))!important;border-color:var(--secret)!important}
+  .tabs .cnt{background:var(--accent)!important;color:var(--ink)!important}
+  .switch.on{background:var(--accent)!important}
+  .lobby.on{border-color:var(--ok)!important;background:linear-gradient(180deg,rgba(111,208,140,.08),var(--panel))!important}
+  .team-h.t,.t1 .badge{color:var(--t)} .team-h.ct,.t2 .badge{color:var(--ct)}
+  .t1 .teamh{background:linear-gradient(90deg,rgba(240,167,58,.18),var(--panel) 70%)!important}
+  .t2 .teamh{background:linear-gradient(270deg,rgba(91,158,240,.18),var(--panel) 70%)!important}
+  .stage{background:radial-gradient(400px 200px at 25% 30%,rgba(240,167,58,.18),transparent 70%),radial-gradient(400px 200px at 80% 80%,rgba(91,158,240,.16),transparent 70%),#181c21!important}
+  input[type=range],.tslider{accent-color:var(--accent)!important}
+  a{color:var(--accent)}
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="top">
-    <div class="logo">Y<span>PLAY</span></div>
+    <div class="logo">YPLAY</div>
     <div class="tab on">▶ Aktuálne lobby</div>
     <div class="sp"></div>
     <div class="tab" id="online">● online</div>
