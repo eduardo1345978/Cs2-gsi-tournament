@@ -29,6 +29,7 @@
   nav button.active { color:var(--text); }
   nav button.active::after { content:''; position:absolute; left:12px; right:12px; bottom:0; height:3px; background:var(--sand); }
   .langbtn { margin-left:auto; background:none; border:1px solid var(--line); color:var(--text); font:600 13px var(--head); padding:5px 10px; border-radius:4px; cursor:pointer; }
+  .langbtn + .langbtn { margin-left:0; } /* "auto" len pri prvom – ostatné idú tesne za ním */
   .langbtn:hover { border-color:var(--sand); }
   #langBtn { margin-left:8px; }
   #status { font-size:14px; color:var(--loss); white-space:nowrap; }
